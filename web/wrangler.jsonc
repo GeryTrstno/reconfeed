@@ -3,6 +3,11 @@
   "name": "reconfeed",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
+  // CI fills these from the CUSTOM_DOMAIN repository variable (see deploy.yml).
+  // With a custom domain, the *.workers.dev URL and preview URLs are turned off.
+  "workers_dev": true,
+  "preview_urls": true,
+  "routes": [],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",

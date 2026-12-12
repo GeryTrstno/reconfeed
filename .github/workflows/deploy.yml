@@ -55,11 +55,22 @@ jobs:
           ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN }}
           ACCESS_AUD: ${{ vars.ACCESS_AUD }}
           APP_URL: ${{ vars.APP_URL }}
+          CUSTOM_DOMAIN: ${{ vars.CUSTOM_DOMAIN }}
         run: |
           python3 - <<'PY'
           import os, re
           p = "wrangler.jsonc"
           s = open(p).read()
+          domain = os.environ.get("CUSTOM_DOMAIN", "").strip().lower()
+          if domain:
+              if not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}", domain):
+                  raise SystemExit("invalid CUSTOM_DOMAIN")
+              s = s.replace('"routes": [],', f'"routes": [{{ "pattern": "{domain}", "custom_domain": true }}],')
+              s = s.replace('"workers_dev": true,', '"workers_dev": false,')
+              s = s.replace('"preview_urls": true,', '"preview_urls": false,')
+              os.environ.setdefault("APP_URL", "")
+              if not os.environ["APP_URL"]:
+                  os.environ["APP_URL"] = f"https://{domain}"
           repl = {
               "REPLACE_WITH_D1_DATABASE_ID": os.environ["D1_ID"],
               "REPLACE.cloudflareaccess.com": os.environ.get("ACCESS_TEAM_DOMAIN") or "REPLACE.cloudflareaccess.com",
