@@ -12,7 +12,7 @@ from . import __version__
 
 log = logging.getLogger(__name__)
 
-USER_AGENT = f"ReconFeedBot/{__version__} (+https://github.com/reconfeed; personal, non-commercial)"
+USER_AGENT = f"ReconFeedBot/{__version__} (+https://github.com/GeryTrstno/reconfeed; personal, non-commercial)"
 RETRY_STATUS = {429, 500, 502, 503, 504}
 
 

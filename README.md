@@ -8,8 +8,8 @@
 
 Runs entirely on free tiers: **GitHub Actions + Cloudflare Workers + D1 + Access. Cost: $0/month.**
 
-[![ci](https://github.com/OWNER/reconfeed/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/reconfeed/actions/workflows/ci.yml)
-[![fetch](https://github.com/OWNER/reconfeed/actions/workflows/fetch.yml/badge.svg)](https://github.com/OWNER/reconfeed/actions/workflows/fetch.yml)
+[![ci](https://github.com/GeryTrstno/reconfeed/actions/workflows/ci.yml/badge.svg)](https://github.com/GeryTrstno/reconfeed/actions/workflows/ci.yml)
+[![fetch](https://github.com/GeryTrstno/reconfeed/actions/workflows/fetch.yml/badge.svg)](https://github.com/GeryTrstno/reconfeed/actions/workflows/fetch.yml)
 
 <img src="docs/screenshots/desktop.png" width="68%" alt="Desktop view" />&nbsp;<img src="docs/screenshots/mobile.png" width="24%" alt="Mobile view" />
 
