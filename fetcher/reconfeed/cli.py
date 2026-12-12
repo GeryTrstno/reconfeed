@@ -1,0 +1,137 @@
+"""ReconFeed fetcher CLI.
+
+  reconfeed init-db  [--db local.db]                 create schema + seed watchlist (SQLite)
+  reconfeed run      [--db local.db] [--only nvd,rss] fetch all enabled sources and upsert
+  reconfeed seed     [--db local.db]                 seed watchlist only (works on D1 too)
+
+Without --db, the Cloudflare D1 backend is used (CF_ACCOUNT_ID, CF_D1_DATABASE_ID, CF_API_TOKEN).
+"""
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import sys
+from datetime import timedelta
+from pathlib import Path
+
+import yaml
+
+from .http import PoliteClient
+from .models import Item, iso, merge_items, parse_iso, utcnow
+from .sources import Context, registry
+from .sources import epss as epss_src
+from .sources import exploitdb as edb_src
+from .store import D1Store, SQLiteStore, Store
+from .tagging import Tagger
+
+log = logging.getLogger("reconfeed")
+CONFIG = Path(__file__).resolve().parent.parent / "config" / "sources.yaml"
+SECRET_KEYS = ("NVD_API_KEY", "GITHUB_TOKEN")
+
+
+def load_config(path: Path = CONFIG) -> dict:
+    return yaml.safe_load(path.read_text())
+
+
+def open_store(db: str | None) -> Store:
+    if db:
+        return SQLiteStore(db)
+    try:
+        return D1Store(os.environ["CF_ACCOUNT_ID"], os.environ["CF_D1_DATABASE_ID"], os.environ["CF_API_TOKEN"])
+    except KeyError as exc:
+        sys.exit(f"Missing env {exc}; pass --db for a local SQLite database instead.")
+
+
+def run(store: Store, config: dict, only: set[str] | None = None, client: PoliteClient | None = None) -> dict:
+    settings = config.get("settings", {})
+    now = utcnow()
+    secrets = {k: os.environ[k] for k in SECRET_KEYS if os.environ.get(k)}
+    tagger = Tagger.from_file()
+    fetchers = registry()
+    enabled = [s for s in config.get("enabled_sources", list(fetchers)) if not only or s in only]
+    collected: list[Item] = []
+    report: dict[str, str] = {}
+    exploit_cves: set[str] = set()
+    client = client or PoliteClient(min_interval=settings.get("min_interval", 1.0))
+
+    for name in enabled:
+        st = store.get_state(name)
+        last_ok = parse_iso(st.get("last_success"))
+        since = (last_ok - timedelta(hours=settings.get("overlap_hours", 1))) if last_ok \
+            else now - timedelta(days=settings.get("initial_days", 3))
+        ctx = Context(client=client, since=since, now=now, secrets=secrets,
+                      config={**settings, **config}, state=st.get("state") or {})
+        try:
+            if name == "exploitdb":
+                exploit_cves, items = edb_src.load(ctx)
+            else:
+                items = fetchers[name](ctx)
+            errors = ctx.state.pop("_errors", [])
+            status = "ok" if not errors else f"partial: {'; '.join(errors)}"
+            store.save_state(name, run=iso(now), success=iso(now), status=status, count=len(items),
+                             state=ctx.state)
+            report[name] = f"{len(items)} items" + ("" if not errors else f" ({len(errors)} feed errors)")
+            collected += items
+        except Exception as exc:
+            log.exception("source %s failed", name)
+            store.save_state(name, run=iso(now), success=None, status=f"error: {exc}", count=0, state=ctx.state)
+            report[name] = f"ERROR {exc}"
+
+    items = merge_items(collected)
+    cve_items = [it for it in items if it.id.startswith("cve:")]
+    for it in cve_items:
+        if it.id[4:] in exploit_cves:
+            it.has_exploit = True
+    if cve_items and (not only or "epss" in only or "nvd" in only):
+        try:
+            scores = epss_src.scores(client, [it.id[4:] for it in cve_items if it.epss is None])
+            for it in cve_items:
+                it.epss = scores.get(it.id[4:], it.epss)
+        except Exception as exc:
+            log.warning("epss enrichment failed: %s", exc)
+            report["epss"] = f"ERROR {exc}"
+    for it in items:
+        tagger.apply(it)
+    n = store.upsert(items)
+    # Exploits published for CVEs we already stored in earlier runs
+    recent_exploit_cves = {c for it in collected if it.source == "exploit-db" for c in it.extra.get("cves", [])}
+    if recent_exploit_cves:
+        store.flag_exploits(recent_exploit_cves)
+    store.prune(settings.get("retention_news_days", 180), settings.get("retention_cve_days", 365))
+    report["upserted"] = str(n)
+    return report
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="reconfeed")
+    ap.add_argument("command", choices=["init-db", "run", "seed"])
+    ap.add_argument("--db", help="local SQLite path (default: Cloudflare D1 from env)")
+    ap.add_argument("--only", help="comma-separated source names")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    args = ap.parse_args(argv)
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    config = load_config()
+    store = open_store(args.db)
+    if args.command == "init-db":
+        store.init_schema()
+        store.seed_watchlist(config.get("watchlist", []))
+        print("schema ready")
+    elif args.command == "seed":
+        store.seed_watchlist(config.get("watchlist", []))
+    else:
+        report = run(store, config, set(args.only.split(",")) if args.only else None)
+        for k, v in report.items():
+            print(f"{k:>10}: {v}")
+        if os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as fh:
+                fh.write("| source | result |\n|---|---|\n")
+                fh.writelines(f"| {k} | {v} |\n" for k, v in report.items())
+        if all(v.startswith("ERROR") for k, v in report.items() if k != "upserted"):
+            return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

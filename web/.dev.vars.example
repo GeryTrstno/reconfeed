@@ -1,0 +1,4 @@
+# Local dev only. Never set AUTH_DISABLED in production.
+AUTH_DISABLED=true
+# TELEGRAM_BOT_TOKEN=
+# TELEGRAM_CHAT_ID=

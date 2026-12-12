@@ -1,0 +1,146 @@
+"""Storage backends. SQLite for local dev/tests, Cloudflare D1 (HTTP API) for production.
+
+Both share db/schema.sql and the same SQL, so behaviour is identical.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import sqlite3
+from collections.abc import Iterable, Sequence
+from pathlib import Path
+
+import httpx
+
+from .models import COLUMNS, Item
+
+log = logging.getLogger(__name__)
+SCHEMA = Path(__file__).resolve().parents[2] / "db" / "schema.sql"
+D1_MAX_PARAMS = 100
+
+# Which source "wins" the title for a merged CVE record (higher = preferred).
+_RANK = "CASE {t}.source WHEN 'ghsa' THEN 3 WHEN 'cisa-kev' THEN 2 WHEN 'nvd' THEN 1 ELSE 0 END"
+_WINS = f"{_RANK.format(t='excluded')} >= {_RANK.format(t='items')}"
+_UPSERT_SET = f"""
+  title = CASE WHEN {_WINS} THEN excluded.title ELSE items.title END,
+  source = CASE WHEN {_WINS} THEN excluded.source ELSE items.source END,
+  url = coalesce(items.url, excluded.url),
+  summary = coalesce(excluded.summary, items.summary),
+  published_at = coalesce(items.published_at, excluded.published_at),
+  updated_at = coalesce(excluded.updated_at, items.updated_at),
+  tags = (SELECT json_group_array(value) FROM (
+            SELECT value FROM json_each(items.tags) UNION SELECT value FROM json_each(excluded.tags))),
+  severity = coalesce(excluded.severity, items.severity),
+  cvss = CASE WHEN excluded.cvss IS NULL THEN items.cvss WHEN items.cvss IS NULL THEN excluded.cvss
+              ELSE max(items.cvss, excluded.cvss) END,
+  epss = coalesce(excluded.epss, items.epss),
+  in_kev = max(items.in_kev, excluded.in_kev),
+  has_exploit = max(items.has_exploit, excluded.has_exploit),
+  event_start = coalesce(excluded.event_start, items.event_start),
+  event_end = coalesce(excluded.event_end, items.event_end),
+  extra = json_patch(items.extra, excluded.extra)
+"""
+
+
+def _upsert_sql(n_rows: int) -> str:
+    row = "(" + ",".join("?" * len(COLUMNS)) + ")"
+    sql = f"INSERT INTO items ({','.join(COLUMNS)}) VALUES {','.join([row] * n_rows)} "
+    sql += f"ON CONFLICT(id) DO UPDATE SET {_UPSERT_SET}"
+    return sql
+
+
+class Store:
+    def execute(self, sql: str, params: Sequence = ()) -> list[dict]:
+        raise NotImplementedError
+
+    def executescript(self, sql: str) -> None:
+        raise NotImplementedError
+
+    def init_schema(self) -> None:
+        self.executescript(SCHEMA.read_text())
+
+    def upsert(self, items: Iterable[Item]) -> int:
+        items = list(items)
+        per_stmt = max(1, D1_MAX_PARAMS // len(COLUMNS))
+        for i in range(0, len(items), per_stmt):
+            chunk = items[i:i + per_stmt]
+            params = [v for it in chunk for v in it.row()]
+            self.execute(_upsert_sql(len(chunk)), params)
+        return len(items)
+
+    def flag_exploits(self, cve_ids: Iterable[str]) -> None:
+        ids = [f"cve:{c}" for c in sorted(set(cve_ids))]
+        for i in range(0, len(ids), D1_MAX_PARAMS):
+            chunk = ids[i:i + D1_MAX_PARAMS]
+            self.execute(f"UPDATE items SET has_exploit = 1 WHERE id IN ({','.join('?' * len(chunk))})", chunk)
+
+    def get_state(self, source: str) -> dict:
+        rows = self.execute("SELECT * FROM fetch_state WHERE source = ?", [source])
+        if not rows:
+            return {}
+        row = rows[0]
+        extra = json.loads(row["etag"]) if (row.get("etag") or "").startswith("{") else {"etag": row.get("etag")}
+        return {**row, "state": extra}
+
+    def save_state(self, source: str, *, run: str, success: str | None, status: str, count: int,
+                   state: dict) -> None:
+        self.execute(
+            """INSERT INTO fetch_state (source, last_run, last_success, last_status, last_count, etag)
+               VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT(source) DO UPDATE SET last_run = excluded.last_run,
+                 last_success = coalesce(excluded.last_success, fetch_state.last_success),
+                 last_status = excluded.last_status, last_count = excluded.last_count,
+                 etag = excluded.etag""",
+            [source, run, success, status[:500], count, json.dumps(state, default=str)],
+        )
+
+    def seed_watchlist(self, entries: list[dict]) -> None:
+        for e in entries:
+            self.execute("INSERT OR IGNORE INTO watchlist (term, kind, weight) VALUES (?, ?, ?)",
+                         [e["term"], e.get("kind", "keyword"), int(e.get("weight", 30))])
+
+    def prune(self, news_days: int = 180, cve_days: int = 365) -> None:
+        """Retention: drop old, non-bookmarked items to stay well inside D1 free limits."""
+        self.execute(
+            """DELETE FROM items WHERE id NOT IN (SELECT item_id FROM item_state WHERE bookmarked_at IS NOT NULL)
+               AND ((category IN ('news','biz') AND fetched_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?))
+                 OR (category = 'cve' AND fetched_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?))
+                 OR (category = 'event' AND event_end < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 days')))""",
+            [f"-{news_days} days", f"-{cve_days} days"],
+        )
+
+
+class SQLiteStore(Store):
+    def __init__(self, path: str | Path = ":memory:"):
+        self.conn = sqlite3.connect(str(path))
+        self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA foreign_keys = ON")
+
+    def execute(self, sql: str, params: Sequence = ()) -> list[dict]:
+        cur = self.conn.execute(sql, list(params))
+        rows = [dict(r) for r in cur.fetchall()]
+        self.conn.commit()
+        return rows
+
+    def executescript(self, sql: str) -> None:
+        self.conn.executescript(sql)
+
+
+class D1Store(Store):
+    """Cloudflare D1 over the REST API (used from GitHub Actions)."""
+
+    def __init__(self, account_id: str, database_id: str, api_token: str, client: httpx.Client | None = None):
+        self.url = (f"https://api.cloudflare.com/client/v4/accounts/{account_id}"
+                    f"/d1/database/{database_id}/query")
+        self.client = client or httpx.Client(timeout=60, headers={"Authorization": f"Bearer {api_token}"})
+
+    def execute(self, sql: str, params: Sequence = ()) -> list[dict]:
+        resp = self.client.post(self.url, json={"sql": sql, "params": list(params)})
+        data = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
+        if resp.status_code >= 400 or not data.get("success", False):
+            raise RuntimeError(f"D1 query failed ({resp.status_code}): {data.get('errors') or resp.text[:300]}")
+        results = data.get("result") or [{}]
+        return results[-1].get("results") or []
+
+    def executescript(self, sql: str) -> None:
+        raise RuntimeError("Apply the schema with: npx wrangler d1 execute reconfeed --remote --file db/schema.sql")

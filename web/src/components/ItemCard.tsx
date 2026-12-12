@@ -1,0 +1,112 @@
+import { Bookmark, BookmarkCheck, CalendarDays, Check, ExternalLink, Flag, Newspaper, ShieldAlert, Undo2 } from "lucide-react";
+import { cvssClass, relTime, sourceLabel, wib } from "../format";
+import type { Item } from "../types";
+
+interface Props {
+  item: Item;
+  onOpen: (item: Item) => void;
+  onToggleRead: (item: Item) => void;
+  onToggleBookmark: (item: Item) => void;
+  onTag: (tag: string) => void;
+}
+
+const ICON = { cve: ShieldAlert, news: Newspaper, event: Flag, biz: Newspaper } as const;
+const HIDDEN_TAGS = new Set(["critical", "kev", "exploit-available"]);
+
+export function ItemCard({ item, onOpen, onToggleRead, onToggleBookmark, onTag }: Props) {
+  const Icon = ICON[item.category] ?? Newspaper;
+  const read = !!item.read_at;
+  const time = item.category === "event" ? null : item.published_at ?? item.fetched_at;
+
+  return (
+    <article
+      className={`group relative rounded-xl border p-4 transition ${
+        item.is_critical
+          ? "border-red-500/40 bg-red-950/20"
+          : item.watch_hits.length
+            ? "border-cyan-500/30 bg-cyan-950/10"
+            : "border-slate-800 bg-slate-900/50"
+      } ${read ? "opacity-60" : ""}`}
+    >
+      <header className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-400">
+        <Icon className="size-3.5 shrink-0" aria-hidden />
+        <span className="font-medium text-slate-300">{sourceLabel(item.source)}</span>
+        {time && <time dateTime={time} title={wib(time)}>· {relTime(time)}</time>}
+        {item.lang === "id" && <span className="rounded bg-slate-800 px-1.5 py-px">ID</span>}
+        {!read && <span className="size-1.5 rounded-full bg-cyan-400" aria-label="belum dibaca" />}
+      </header>
+
+      <h3 className="text-[15px] leading-snug font-semibold text-slate-100">
+        <a
+          href={item.url ?? "#"}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() => onOpen(item)}
+          className="hover:text-cyan-300 hover:underline"
+        >
+          {item.title}
+          <ExternalLink className="ml-1 inline size-3 opacity-0 transition group-hover:opacity-60" aria-hidden />
+        </a>
+      </h3>
+
+      {item.category === "event" && (
+        <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-300">
+          <span className="inline-flex items-center gap-1">
+            <CalendarDays className="size-3.5" aria-hidden />
+            {wib(item.event_start)} WIB
+          </span>
+          {item.extra.duration_h != null && <span>{item.extra.duration_h} jam</span>}
+          {item.extra.format && <span>{item.extra.format}</span>}
+          {item.extra.weight > 0 && <span>bobot {item.extra.weight}</span>}
+          <span>{item.extra.onsite ? `Onsite${item.extra.location ? ` · ${item.extra.location}` : ""}` : "Online"}</span>
+        </p>
+      )}
+
+      {item.summary && <p className="mt-1.5 line-clamp-3 text-sm text-slate-400">{item.summary}</p>}
+
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs">
+        {item.cvss != null && (
+          <span className={`rounded-md px-1.5 py-0.5 font-mono font-semibold ${cvssClass(item.cvss)}`}>CVSS {item.cvss.toFixed(1)}</span>
+        )}
+        {item.in_kev && <span className="rounded-md bg-red-600/80 px-1.5 py-0.5 font-semibold text-white">KEV</span>}
+        {item.has_exploit && (
+          <span className="rounded-md bg-fuchsia-500/20 px-1.5 py-0.5 font-medium text-fuchsia-300">Exploit publik</span>
+        )}
+        {item.epss != null && item.epss >= 0.01 && (
+          <span className="rounded-md bg-slate-800 px-1.5 py-0.5 text-slate-300" title="Probabilitas dieksploitasi 30 hari (EPSS)">
+            EPSS {(item.epss * 100).toFixed(item.epss < 0.1 ? 1 : 0)}%
+          </span>
+        )}
+        {item.watch_hits.map((w) => (
+          <span key={w} className="rounded-md bg-cyan-500/15 px-1.5 py-0.5 font-medium text-cyan-300">★ {w}</span>
+        ))}
+        {item.tags
+          .filter((t) => !HIDDEN_TAGS.has(t))
+          .slice(0, 6)
+          .map((t) => (
+            <button key={t} onClick={() => onTag(t)} className="rounded-md bg-slate-800/80 px-1.5 py-0.5 text-slate-400 hover:text-slate-100">
+              #{t}
+            </button>
+          ))}
+        <div className="ml-auto flex items-center gap-1">
+          <button
+            onClick={() => onToggleRead(item)}
+            className="rounded-md p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+            aria-label={read ? "Tandai belum dibaca" : "Tandai sudah dibaca"}
+            title={read ? "Tandai belum dibaca" : "Tandai sudah dibaca"}
+          >
+            {read ? <Undo2 className="size-4" /> : <Check className="size-4" />}
+          </button>
+          <button
+            onClick={() => onToggleBookmark(item)}
+            className={`rounded-md p-1.5 hover:bg-slate-800 ${item.bookmarked_at ? "text-amber-300" : "text-slate-400 hover:text-slate-100"}`}
+            aria-label={item.bookmarked_at ? "Hapus bookmark" : "Bookmark"}
+            title={item.bookmarked_at ? "Hapus bookmark" : "Bookmark"}
+          >
+            {item.bookmarked_at ? <BookmarkCheck className="size-4" /> : <Bookmark className="size-4" />}
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}

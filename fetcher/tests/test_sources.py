@@ -1,0 +1,58 @@
+from datetime import UTC, datetime
+
+from reconfeed.models import canonical_url, clean_text
+from reconfeed.sources import Context, ctftime, exploitdb, ghsa, kev, nvd, rss
+
+NOW = datetime(2026, 12, 11, 6, 0, tzinfo=UTC)
+SINCE = datetime(2026, 12, 9, tzinfo=UTC)
+
+
+def ctx(client, **config):
+    return Context(client=client, since=SINCE, now=NOW, config=config)
+
+
+def test_nvd_parses_and_skips_rejected(client):
+    items = nvd.fetch(ctx(client))
+    assert [i.id for i in items] == ["cve:CVE-2026-1111"]
+    it = items[0]
+    assert it.cvss == 9.8 and it.severity == "critical" and it.in_kev
+    assert "fortios" in it.extra["products"] and it.extra["cwes"] == ["CWE-122"]
+    assert it.published_at == "2026-12-10T10:15:00Z"
+
+
+def test_kev_only_recent(client):
+    items = kev.fetch(ctx(client))
+    assert [i.id for i in items] == ["cve:CVE-2026-1111"]
+    assert "ransomware" in items[0].tags and items[0].in_kev
+
+
+def test_ghsa_cve_and_non_cve(client):
+    items = {i.id: i for i in ghsa.fetch(ctx(client))}
+    assert items["cve:CVE-2026-3333"].cvss == 8.1
+    assert "composer" in items["cve:CVE-2026-3333"].tags
+    assert items["ghsa:GHSA-dddd-eeee-ffff"].cvss == 5.3
+
+
+def test_exploitdb_index(client, tmp_path):
+    cves, recent = exploitdb.load(ctx(client, cache_dir=str(tmp_path)))
+    assert {"CVE-2026-1111", "CVE-2016-0001"} <= cves
+    assert [i.id for i in recent] == ["edb:52001"] and recent[0].has_exploit
+
+
+def test_rss_filters_old_and_cleans(client):
+    c = ctx(client, feeds=[{"name": "test", "url": "https://news.example.com/feed", "lang": "en"}])
+    items = rss.fetch(c)
+    assert len(items) == 1
+    assert items[0].summary == "Google patched an Android zero-day."
+    assert c.state["test"]["etag"] == '"v1"'
+
+
+def test_ctftime(client):
+    [ev] = ctftime.fetch(ctx(client))
+    assert ev.id == "ctf:3001" and ev.extra["duration_h"] == 48 and "jeopardy" in ev.tags
+
+
+def test_helpers():
+    assert canonical_url("HTTPS://News.Example.com/a/?utm_source=x&id=1#top") == "https://news.example.com/a?id=1"
+    assert clean_text("<p>a   b</p>") == "a b"
+    assert clean_text("word " * 200, 20).endswith("…")

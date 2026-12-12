@@ -1,0 +1,38 @@
+const rtf = new Intl.RelativeTimeFormat("id", { numeric: "auto" });
+const STEPS: [Intl.RelativeTimeFormatUnit, number][] = [
+  ["year", 31536000], ["month", 2592000], ["week", 604800], ["day", 86400], ["hour", 3600], ["minute", 60],
+];
+
+export function relTime(iso: string | null): string {
+  if (!iso) return "";
+  const diff = (new Date(iso).getTime() - Date.now()) / 1000;
+  for (const [unit, sec] of STEPS) {
+    if (Math.abs(diff) >= sec) return rtf.format(Math.round(diff / sec), unit);
+  }
+  return "baru saja";
+}
+
+export function wib(iso: string | null, withTime = true): string {
+  if (!iso) return "";
+  return new Intl.DateTimeFormat("id-ID", {
+    dateStyle: "medium",
+    ...(withTime ? { timeStyle: "short" } : {}),
+    timeZone: "Asia/Jakarta",
+  }).format(new Date(iso));
+}
+
+export function cvssClass(score: number | null): string {
+  if (score == null) return "bg-slate-700/60 text-slate-300";
+  if (score >= 9) return "bg-red-500/20 text-red-300 ring-1 ring-red-500/40";
+  if (score >= 7) return "bg-orange-500/20 text-orange-300 ring-1 ring-orange-500/30";
+  if (score >= 4) return "bg-yellow-500/15 text-yellow-300";
+  return "bg-emerald-500/15 text-emerald-300";
+}
+
+export const SOURCE_LABEL: Record<string, string> = {
+  nvd: "NVD", "cisa-kev": "CISA KEV", ghsa: "GitHub Advisory", "exploit-db": "Exploit-DB", ctftime: "CTFtime",
+  bleepingcomputer: "BleepingComputer", thehackernews: "The Hacker News", krebsonsecurity: "Krebs on Security",
+  securityweek: "SecurityWeek", darkreading: "Dark Reading", "portswigger-research": "PortSwigger Research",
+  "project-zero": "Project Zero", detikinet: "detikInet", "kompas-tekno": "Kompas Tekno",
+};
+export const sourceLabel = (s: string) => SOURCE_LABEL[s] ?? s;

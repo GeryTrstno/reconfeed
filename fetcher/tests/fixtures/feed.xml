@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<rss version="2.0"><channel><title>Test News</title>
+<item><title>New Android zero-day exploited in the wild</title><link>https://news.example.com/a?utm_source=rss</link>
+<description><![CDATA[<p>Google patched an <b>Android</b> zero-day.</p>]]></description><pubDate>Wed, 10 Dec 2026 09:00:00 GMT</pubDate></item>
+<item><title>Old article</title><link>https://news.example.com/old</link><pubDate>Mon, 01 Jan 2024 09:00:00 GMT</pubDate></item>
+</channel></rss>

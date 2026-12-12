@@ -1,0 +1,9 @@
+[{"ghsa_id": "GHSA-aaaa-bbbb-cccc", "cve_id": "CVE-2026-3333", "html_url": "https://github.com/advisories/GHSA-aaaa-bbbb-cccc",
+  "summary": "Laravel framework SQL injection in query builder", "description": "An SQL injection exists in <b>whereJson</b>.",
+  "severity": "high", "published_at": "2026-12-10T08:00:00Z", "updated_at": "2026-12-10T09:00:00Z",
+  "cvss_severities": {"cvss_v3": {"score": 8.1}, "cvss_v4": {"score": null}}, "epss": [{"percentage": 0.02, "percentile": 0.6}],
+  "cwes": [{"cwe_id": "CWE-89"}], "vulnerabilities": [{"package": {"ecosystem": "composer", "name": "laravel/framework"}}]},
+ {"ghsa_id": "GHSA-dddd-eeee-ffff", "cve_id": null, "html_url": "https://github.com/advisories/GHSA-dddd-eeee-ffff",
+  "summary": "Prototype pollution in tiny-lib", "description": "desc", "severity": "medium",
+  "published_at": "2026-12-10T08:00:00Z", "updated_at": "2026-12-10T09:00:00Z", "cvss": {"score": 5.3},
+  "cwes": [], "vulnerabilities": [{"package": {"ecosystem": "npm", "name": "tiny-lib"}}]}]

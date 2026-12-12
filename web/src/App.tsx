@@ -1,0 +1,257 @@
+import { CheckCheck, Loader2, RefreshCw, Search, Settings, ShieldAlert, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api } from "./api";
+import { ItemCard } from "./components/ItemCard";
+import { SettingsSheet } from "./components/SettingsSheet";
+import type { Filters, Item, Stats } from "./types";
+
+const TABS: { key: Filters["tab"]; label: string }[] = [
+  { key: "all", label: "Semua" },
+  { key: "cve", label: "CVE & Advisory" },
+  { key: "news", label: "Berita" },
+  { key: "event", label: "Event & CTF" },
+  { key: "bookmarks", label: "Bookmark" },
+];
+
+const DEFAULT: Filters = { tab: "all", q: "", tag: "", critical: false, watch: false, unread: false, sort: "recent", days: 7 };
+
+function readHash(): Filters {
+  const p = new URLSearchParams(window.location.hash.slice(1));
+  return {
+    ...DEFAULT,
+    tab: (TABS.find((t) => t.key === p.get("tab"))?.key ?? "all") as Filters["tab"],
+    q: p.get("q") ?? "",
+    tag: p.get("tag") ?? "",
+    critical: p.get("critical") === "1",
+    watch: p.get("watch") === "1",
+    unread: p.get("unread") === "1",
+    sort: p.get("sort") === "priority" ? "priority" : "recent",
+    days: Number(p.get("days")) || DEFAULT.days,
+  };
+}
+
+function writeHash(f: Filters) {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(f)) {
+    if (v !== (DEFAULT as any)[k]) p.set(k, typeof v === "boolean" ? "1" : String(v));
+  }
+  history.replaceState(null, "", p.toString() ? `#${p}` : window.location.pathname);
+}
+
+function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-pressed={on}
+      className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition ${
+        on ? "border-cyan-500 bg-cyan-500/15 text-cyan-200" : "border-slate-700 text-slate-400 hover:text-slate-200"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+export default function App() {
+  const [f, setF] = useState<Filters>(readHash);
+  const [items, setItems] = useState<Item[]>([]);
+  const [next, setNext] = useState<number | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [settings, setSettings] = useState(false);
+  const [qInput, setQInput] = useState(f.q);
+  const reqId = useRef(0);
+
+  const update = (patch: Partial<Filters>) => setF((prev) => ({ ...prev, ...patch }));
+
+  const load = useCallback(async (filters: Filters, offset = 0) => {
+    const id = ++reqId.current;
+    setLoading(true);
+    setError("");
+    try {
+      const res = await api.items(filters, offset);
+      if (id !== reqId.current) return;
+      setItems((prev) => (offset ? [...prev, ...res.items] : res.items));
+      setNext(res.next_offset);
+    } catch (e) {
+      if (id === reqId.current) setError("Gagal memuat data. Coba lagi.");
+      console.error(e);
+    } finally {
+      if (id === reqId.current) setLoading(false);
+    }
+  }, []);
+
+  const loadStats = useCallback(() => api.stats().then(setStats).catch(console.error), []);
+
+  useEffect(() => {
+    writeHash(f);
+    load(f);
+  }, [f, load]);
+  useEffect(() => {
+    loadStats();
+  }, [loadStats]);
+
+  // debounce search box
+  useEffect(() => {
+    const t = setTimeout(() => qInput !== f.q && update({ q: qInput }), 350);
+    return () => clearTimeout(t);
+  }, [qInput]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const patchItem = (id: string, patch: Partial<Item>) => setItems((xs) => xs.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+
+  const markRead = (item: Item, on: boolean) => {
+    patchItem(item.id, { read_at: on ? new Date().toISOString() : null });
+    api.setRead(item.id, on).then(loadStats).catch(() => patchItem(item.id, { read_at: item.read_at }));
+  };
+
+  const toggleBookmark = (item: Item) => {
+    const on = !item.bookmarked_at;
+    patchItem(item.id, { bookmarked_at: on ? new Date().toISOString() : null });
+    api.setBookmark(item.id, on).catch(() => patchItem(item.id, { bookmarked_at: item.bookmarked_at }));
+  };
+
+  const unread = (cat?: string) =>
+    stats?.categories.filter((c) => !cat || c.category === cat).reduce((n, c) => n + (c.unread ?? 0), 0) ?? 0;
+
+  return (
+    <div className="mx-auto min-h-dvh max-w-3xl px-3 pb-16 sm:px-5">
+      <header className="sticky top-0 z-30 -mx-3 border-b border-slate-800/80 bg-[#0b1220]/90 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2 backdrop-blur sm:-mx-5 sm:px-5">
+        <div className="flex items-center gap-2">
+          <img src="/favicon.svg" alt="" className="size-7" />
+          <h1 className="text-lg font-bold tracking-tight">
+            Recon<span className="text-cyan-400">Feed</span>
+          </h1>
+          {stats && stats.critical_24h > 0 && (
+            <button
+              onClick={() => update({ tab: "cve", critical: true })}
+              className="ml-1 inline-flex items-center gap-1 rounded-full bg-red-500/15 px-2 py-0.5 text-xs font-semibold text-red-300"
+              title="CVE kritis 24 jam terakhir"
+            >
+              <ShieldAlert className="size-3.5" /> {stats.critical_24h} kritis
+            </button>
+          )}
+          <div className="ml-auto flex items-center gap-1">
+            <button
+              onClick={() => {
+                load(f);
+                loadStats();
+              }}
+              className="rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+              aria-label="Muat ulang"
+            >
+              <RefreshCw className={`size-4.5 ${loading ? "animate-spin" : ""}`} />
+            </button>
+            <button onClick={() => setSettings(true)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-slate-100" aria-label="Pengaturan">
+              <Settings className="size-4.5" />
+            </button>
+          </div>
+        </div>
+
+        <label className="relative mt-2 block">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-500" />
+          <input
+            value={qInput}
+            onChange={(e) => setQInput(e.target.value)}
+            type="search"
+            placeholder="Cari CVE, vendor, judul berita…"
+            className="w-full rounded-lg border border-slate-700 bg-slate-900/80 py-2 pr-3 pl-9 text-sm outline-none placeholder:text-slate-500 focus:border-cyan-500"
+          />
+        </label>
+
+        <nav className="scrollbar-none mt-2 -mb-2 flex gap-1 overflow-x-auto" aria-label="Kategori">
+          {TABS.map((t) => {
+            const n = t.key === "all" ? unread() : t.key === "bookmarks" ? 0 : unread(t.key);
+            const active = f.tab === t.key;
+            return (
+              <button
+                key={t.key}
+                onClick={() => update({ tab: t.key })}
+                className={`shrink-0 border-b-2 px-3 py-2 text-sm font-medium transition ${
+                  active ? "border-cyan-400 text-slate-100" : "border-transparent text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                {t.label}
+                {n > 0 && <span className="ml-1.5 rounded-full bg-slate-800 px-1.5 text-[11px] text-slate-300">{n > 99 ? "99+" : n}</span>}
+              </button>
+            );
+          })}
+        </nav>
+      </header>
+
+      <div className="scrollbar-none mt-3 flex items-center gap-2 overflow-x-auto pb-1">
+        <Chip on={f.critical} onClick={() => update({ critical: !f.critical })}>🔴 Kritis</Chip>
+        <Chip on={f.watch} onClick={() => update({ watch: !f.watch })}>★ Watchlist</Chip>
+        <Chip on={f.unread} onClick={() => update({ unread: !f.unread })}>Belum dibaca</Chip>
+        {f.tag && (
+          <button onClick={() => update({ tag: "" })} className="inline-flex shrink-0 items-center gap-1 rounded-full bg-slate-700 px-3 py-1 text-xs">
+            #{f.tag} <X className="size-3" />
+          </button>
+        )}
+        <select
+          value={f.sort}
+          onChange={(e) => update({ sort: e.target.value as Filters["sort"] })}
+          className="ml-auto shrink-0 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs"
+          aria-label="Urutan"
+        >
+          <option value="recent">Terbaru</option>
+          <option value="priority">Prioritas</option>
+        </select>
+        {f.tab !== "event" && f.tab !== "bookmarks" && (
+          <select
+            value={f.days}
+            onChange={(e) => update({ days: Number(e.target.value) })}
+            className="shrink-0 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs"
+            aria-label="Rentang waktu"
+          >
+            <option value={1}>24 jam</option>
+            <option value={3}>3 hari</option>
+            <option value={7}>7 hari</option>
+            <option value={30}>30 hari</option>
+          </select>
+        )}
+        <button
+          onClick={async () => {
+            await api.readAll(["cve", "news", "event"].includes(f.tab) ? f.tab : undefined);
+            setItems((xs) => xs.map((x) => ({ ...x, read_at: x.read_at ?? new Date().toISOString() })));
+            loadStats();
+          }}
+          className="shrink-0 rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+          title="Tandai semua sudah dibaca"
+          aria-label="Tandai semua sudah dibaca"
+        >
+          <CheckCheck className="size-4" />
+        </button>
+      </div>
+
+      <main className="mt-3 space-y-3">
+        {error && <p className="rounded-lg border border-red-500/40 bg-red-950/30 p-3 text-sm text-red-300">{error}</p>}
+        {items.map((it) => (
+          <ItemCard
+            key={it.id}
+            item={it}
+            onOpen={(x) => !x.read_at && markRead(x, true)}
+            onToggleRead={(x) => markRead(x, !x.read_at)}
+            onToggleBookmark={toggleBookmark}
+            onTag={(tag) => update({ tag })}
+          />
+        ))}
+        {!loading && !items.length && !error && (
+          <p className="py-16 text-center text-sm text-slate-500">Tidak ada item untuk filter ini.</p>
+        )}
+        {loading && (
+          <div className="flex justify-center py-6">
+            <Loader2 className="size-5 animate-spin text-slate-500" />
+          </div>
+        )}
+        {next != null && !loading && (
+          <button onClick={() => load(f, next)} className="w-full rounded-lg border border-slate-800 py-2.5 text-sm text-slate-300 hover:bg-slate-900">
+            Muat lebih banyak
+          </button>
+        )}
+      </main>
+
+      <SettingsSheet open={settings} onClose={() => setSettings(false)} stats={stats} onChanged={() => load(f)} />
+    </div>
+  );
+}

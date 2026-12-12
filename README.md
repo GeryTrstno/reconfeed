@@ -1,0 +1,140 @@
+<div align="center">
+
+<img src="web/public/favicon.svg" width="72" alt="ReconFeed logo" />
+
+# ReconFeed
+
+**Personal IT & security intelligence dashboard** that pulls CVEs, exploits, security news, and CTF events from official APIs and RSS, ranks them by real-world risk and by *my* watchlist, and serves them as an installable PWA.
+
+Runs entirely on free tiers: **GitHub Actions + Cloudflare Workers + D1 + Access. Cost: $0/month.**
+
+[![ci](https://github.com/OWNER/reconfeed/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/reconfeed/actions/workflows/ci.yml)
+[![fetch](https://github.com/OWNER/reconfeed/actions/workflows/fetch.yml/badge.svg)](https://github.com/OWNER/reconfeed/actions/workflows/fetch.yml)
+
+<img src="docs/screenshots/desktop.png" width="68%" alt="Desktop view" />&nbsp;<img src="docs/screenshots/mobile.png" width="24%" alt="Mobile view" />
+
+</div>
+
+---
+
+## Why
+
+As an offensive security engineer (web, mobile, and infra VAPT), I need to know within hours when a Fortinet edge device lands in CISA KEV, when a Laravel advisory drops, or when a public exploit appears. I don't want to find out days later from a newsletter. ReconFeed puts all of that in one place, highlights what is actually being exploited, and sends a short Telegram digest every morning at 07:00 WIB.
+
+## Features
+
+- **CVE & advisories**: NVD API 2.0, CISA KEV, GitHub Security Advisories, Exploit-DB index, and FIRST EPSS, all merged into one record per CVE.
+- **Risk-based highlighting**: an item counts as *critical* if CVSS ≥ 9 or it is in KEV. Priority also weighs public exploits, EPSS, and watchlist matches.
+- **Watchlist**: vendors, products, and keywords (e.g. `Fortinet`, `Android`, `Laravel`). Priority is computed at query time, so edits apply instantly to old items too.
+- **Security & tech news**: BleepingComputer, The Hacker News, Krebs, SecurityWeek, Dark Reading, PortSwigger Research, Project Zero, and Indonesian media (detikInet, Kompas Tekno).
+- **CTF events**: upcoming events from CTFtime, with WIB times, format, duration, and weight.
+- **Auto-tagging** (RCE, SQLi, SSRF, auth bypass, ransomware, supply chain, Android/iOS, …), full-text search (SQLite FTS5), and filters.
+- **Read/unread, bookmarks**, "mark all read", and source health status.
+- **PWA**: installable on Android and iOS, dark UI, offline view of the last loaded feed. UI in Bahasa Indonesia.
+- **Daily digest** to Telegram via a Worker Cron Trigger.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph GH[GitHub Actions · cron every 2h]
+    F[Python fetchers<br/>NVD · KEV · GHSA · Exploit-DB · EPSS<br/>RSS · CTFtime]
+    F --> N[normalize → dedup → merge per CVE → auto-tag]
+  end
+  N -- D1 REST API --> DB[(Cloudflare D1<br/>SQLite + FTS5)]
+  subgraph CF[Cloudflare]
+    ACC[Cloudflare Access<br/>email OTP / GitHub SSO] --> W[Worker · Hono API<br/>+ static assets PWA]
+    W <--> DB
+    CRON[Cron 00:00 UTC] --> W
+  end
+  U[Phone / laptop] --> ACC
+  W -- daily digest --> TG[Telegram]
+```
+
+**Design decisions**
+
+| Decision | Why |
+|---|---|
+| Heavy fetching in **GitHub Actions**, not in the Worker | Parsing NVD JSON and a 10 MB Exploit-DB CSV would blow the Workers Free 10 ms CPU limit. Actions is free for public repos and has a proper Python runtime. |
+| **D1** (SQLite) | Free tier (5M rows read and 100k rows written per day, 5 GB) is far above what this needs. FTS5 gives search for free, and the same `schema.sql` runs locally in tests. |
+| Priority as a **SQL view** | Watchlist changes re-rank everything instantly without re-ingesting. |
+| **Cloudflare Access** in front, plus **JWT verification in the API** | Zero auth code to maintain, MFA-capable login, and defense in depth: the API rejects requests without a valid Access JWT (issuer + audience checked against Access JWKS), so a direct `*.workers.dev` hit or a misrouted path cannot bypass auth. |
+| Official APIs/RSS only | Identifying User-Agent, `robots.txt` honored for feeds, per-host throttling, retry with backoff on 429/5xx, conditional GET (ETag / Last-Modified). Exploit-DB comes from its official GitLab CSV, not from scraping the site. |
+
+## Security notes (threat model, short)
+
+- **AuthN/Z**: single user behind Cloudflare Access. The API verifies `Cf-Access-Jwt-Assertion` itself. `AUTH_DISABLED` exists only for local dev (`.dev.vars`).
+- **Injection**: all SQL is parameterized. Search input is reduced to quoted FTS5 tokens, so FTS operators can't be injected. Item IDs are validated against an allow-list regex. Tests cover this.
+- **XSS**: React escapes all feed content, and summaries are stripped to plain text at ingest. Telegram digest text is HTML-escaped (tested). External links use `rel="noopener noreferrer"`.
+- **Secrets**: Cloudflare token (D1 edit scope only), NVD key, and Telegram token live in GitHub Secrets / Worker secrets, never in the repo.
+- **CI hardening**: least-privilege `permissions: contents: read`. The `workflow_dispatch` input goes through an env var and is regex-validated, never interpolated into the shell (avoids Actions script injection).
+- **Headers**: `hono/secure-headers` on the API, plus `Cache-Control: no-store`.
+
+## Repository layout
+
+```
+.
+├── db/schema.sql            # single source of truth for SQLite (tests) and D1 (prod)
+├── fetcher/                 # Python 3.11+ package `reconfeed`
+│   ├── reconfeed/sources/   # nvd, kev, ghsa, exploitdb, epss, rss, ctftime
+│   ├── reconfeed/store.py   # SQLiteStore + D1Store (REST), merge-on-upsert SQL
+│   ├── config/sources.yaml  # feeds, watchlist seed, retention
+│   ├── config/tags.yaml     # auto-tag rules
+│   └── tests/               # offline tests with recorded fixtures (httpx MockTransport)
+├── web/                     # Vite + React 19 + Tailwind 4 PWA, Hono API on Workers
+│   ├── worker/              # API, Access JWT auth, digest, SQL builders
+│   └── src/                 # UI
+└── .github/workflows/       # ci.yml, fetch.yml (cron)
+```
+
+## Run locally
+
+```bash
+# 1) Fetcher against a local SQLite DB (real network)
+cd fetcher
+python -m venv .venv && . .venv/bin/activate
+pip install -e ".[dev]"
+pytest -q                                   # offline tests
+reconfeed init-db --db local.db
+reconfeed run --db local.db --only kev,ctftime,rss
+
+# 2) Web + API with a local D1
+cd ../web
+npm ci
+cp .dev.vars.example .dev.vars              # disables auth locally
+npm run db:local                            # apply schema to local D1
+npm run build && npm run dev:api            # http://localhost:8787
+```
+
+## Deploy (≈15 minutes)
+
+1. **Cloudflare**: `cd web && npx wrangler login && npx wrangler d1 create reconfeed`, then put the `database_id` in `web/wrangler.jsonc`.
+2. Apply the schema: `npm run db:remote`, then seed the watchlist: `CF_...=... reconfeed seed` (or add terms in the UI).
+3. **Deploy the Worker + PWA**: `npm run deploy`. Optionally attach a custom domain in the dashboard.
+4. **Cloudflare Access** (Zero Trust → Access → Applications → Self-hosted): protect the app hostname *and* `*.workers.dev`, allow only your email. Copy the **AUD tag** and team domain into `ACCESS_AUD` / `ACCESS_TEAM_DOMAIN` in `wrangler.jsonc`, then redeploy.
+5. **GitHub Secrets** (repo → Settings → Secrets → Actions): `CF_ACCOUNT_ID`, `CF_D1_DATABASE_ID`, `CF_API_TOKEN` (custom token, *Account → D1 → Edit* only), `NVD_API_KEY` (free, from nvd.nist.gov).
+6. Run the **fetch** workflow once manually (Actions → fetch → Run workflow).
+7. **Telegram digest (optional)**: create a bot with @BotFather, get your chat id, then run `npx wrangler secret put TELEGRAM_BOT_TOKEN` and `npx wrangler secret put TELEGRAM_CHAT_ID`. Test it from Settings → "Kirim digest sekarang".
+
+### Monthly cost
+
+| Component | Plan | Cost |
+|---|---|---|
+| GitHub Actions (public repo) | Free | $0 |
+| Cloudflare Workers + static assets | Free (100k req/day) | $0 |
+| Cloudflare D1 | Free (5M reads/day, 100k writes/day, 5 GB) | $0 |
+| Cloudflare Access | Free (≤ 50 users) | $0 |
+| Custom domain (optional) | — | ~$10/year |
+
+## Roadmap
+
+- [x] MVP: CVE + news + CTF, watchlist, search, bookmarks, PWA, Telegram digest
+- [ ] Tech business & finance feed (M&A, funding, layoffs, earnings)
+- [ ] Indonesian IT events (BSSN, community calendars)
+- [ ] AI summaries (Claude Haiku) for long advisories, plus an email digest
+- [ ] Bug bounty program launches and security job postings
+- [ ] Cross-outlet news clustering (same story, multiple sources)
+
+## License
+
+MIT
