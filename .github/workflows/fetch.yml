@@ -24,19 +24,37 @@ jobs:
       run:
         working-directory: fetcher
     steps:
+      # Skip quietly (instead of failing every 2h) until the Cloudflare secrets are configured.
+      - name: Check configuration
+        id: cfg
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: |
+          if [[ -z "$CF_API_TOKEN" ]]; then
+            echo "::notice::CF_API_TOKEN not set; skipping fetch. See README → Deploy."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+        working-directory: .
       - uses: actions/checkout@v4
+        if: steps.cfg.outputs.ready == 'true'
       - uses: actions/setup-python@v5
+        if: steps.cfg.outputs.ready == 'true'
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: fetcher/pyproject.toml
       - uses: actions/cache@v4
+        if: steps.cfg.outputs.ready == 'true'
         with:
           path: fetcher/.cache
           key: fetch-cache-${{ github.run_id }}
           restore-keys: fetch-cache-
       - run: pip install .
+        if: steps.cfg.outputs.ready == 'true'
       - name: Fetch and upsert into Cloudflare D1
+        if: steps.cfg.outputs.ready == 'true'
         env:
           CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
           CF_D1_DATABASE_ID: ${{ secrets.CF_D1_DATABASE_ID }}
