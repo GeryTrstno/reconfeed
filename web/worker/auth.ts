@@ -20,7 +20,9 @@ function jwks(issuer: string) {
 
 export const accessAuth: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
   const { ACCESS_TEAM_DOMAIN: team, ACCESS_AUD: aud, AUTH_DISABLED } = c.env;
-  if (AUTH_DISABLED === "true") return next(); // local dev only (set in .dev.vars, never in production)
+  // Local-dev escape hatch only. It is honoured solely when Access is not configured, so a stray
+  // AUTH_DISABLED=true can never disable auth on a real (Access-configured) deployment.
+  if (AUTH_DISABLED === "true" && !configured(team) && !configured(aud)) return next();
 
   const token = c.req.header("Cf-Access-Jwt-Assertion");
   if (!token) return c.json({ error: "unauthorized" }, 401);

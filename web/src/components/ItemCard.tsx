@@ -1,5 +1,5 @@
 import { Bookmark, BookmarkCheck, CalendarDays, Check, ExternalLink, Flag, Newspaper, ShieldAlert, Undo2 } from "lucide-react";
-import { cvssClass, relTime, sourceLabel, wib } from "../format";
+import { cvssClass, relTime, safeHref, sourceLabel, wib } from "../format";
 import type { Item } from "../types";
 
 interface Props {
@@ -38,7 +38,7 @@ export function ItemCard({ item, onOpen, onToggleRead, onToggleBookmark, onTag }
 
       <h3 className="text-[15px] leading-snug font-semibold text-slate-100">
         <a
-          href={item.url ?? "#"}
+          href={safeHref(item.url)}
           target="_blank"
           rel="noopener noreferrer"
           onClick={() => onOpen(item)}

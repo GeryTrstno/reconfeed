@@ -36,3 +36,16 @@ export const SOURCE_LABEL: Record<string, string> = {
   "project-zero": "Project Zero", detikinet: "detikInet", "kompas-tekno": "Kompas Tekno",
 };
 export const sourceLabel = (s: string) => SOURCE_LABEL[s] ?? s;
+
+/** Only return http(s) URLs for use in an href. A feed-supplied `javascript:`/`data:` URL
+ * would otherwise execute on click (React does not sanitize hrefs). Returns undefined for
+ * anything else, so the anchor renders without navigating. */
+export function safeHref(url: string | null | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    const u = new URL(url);
+    return u.protocol === "http:" || u.protocol === "https:" ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}

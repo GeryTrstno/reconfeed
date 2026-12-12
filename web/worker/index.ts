@@ -12,6 +12,11 @@ app.use("*", accessAuth);
 app.use("*", async (c, next) => {
   await next();
   c.header("Cache-Control", "no-store");
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("Referrer-Policy", "no-referrer");
+  c.header("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  // The API only ever returns JSON — forbid scripting/embedding outright.
+  c.header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
 });
 
 const flag = (v: string | undefined) => v === "1" || v === "true";
