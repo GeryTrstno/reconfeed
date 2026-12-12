@@ -74,7 +74,10 @@ export default function App() {
       setNext(res.next_offset);
     } catch (e) {
       if (e instanceof SetupRequired) setSetup(e.info);
-      else if (id === reqId.current) setError("Gagal memuat data. Coba lagi.");
+      else if (id === reqId.current) {
+        const status = e instanceof Error ? e.message.split(" ")[0] : "";
+        setError(`Gagal memuat data${/^\d{3}$/.test(status) ? ` (HTTP ${status})` : ""}. Coba lagi.`);
+      }
       console.error(e);
     } finally {
       if (id === reqId.current) setLoading(false);
