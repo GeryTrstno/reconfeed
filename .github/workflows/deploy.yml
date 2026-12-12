@@ -32,8 +32,12 @@ jobs:
         env:
           D1_ID: ${{ secrets.CF_D1_DATABASE_ID }}
         run: |
-          if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" || -z "$D1_ID" ]]; then
-            echo "::notice::Cloudflare secrets not set; skipping deploy. See README → Deploy."
+          missing=()
+          [[ -n "$CLOUDFLARE_API_TOKEN" ]] || missing+=(CF_DEPLOY_TOKEN)
+          [[ -n "$CLOUDFLARE_ACCOUNT_ID" ]] || missing+=(CF_ACCOUNT_ID)
+          [[ -n "$D1_ID" ]] || missing+=(CF_D1_DATABASE_ID)
+          if (( ${#missing[@]} )); then
+            echo "::warning::Missing repository secrets: ${missing[*]}; skipping deploy. See README → Deploy."
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
