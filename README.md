@@ -127,7 +127,7 @@ npm run build && npm run dev:api            # http://localhost:8787
 
 ## Deploy (≈15 minutes, all from the browser)
 
-Everything deploys from GitHub Actions; no local tooling needed. The live instance runs at `feed.gerytrstno.web.id` (private, behind Cloudflare Access).
+Everything deploys from GitHub Actions; no local tooling needed. The live instance runs at `reconfeed.gerytrstno.web.id` (private, behind Cloudflare Access).
 
 1. **Cloudflare D1**: dashboard → *Storage & Databases → D1* → **Create** a database named `reconfeed`. Copy its **Database ID**.
 2. **API tokens** (dashboard → *My Profile → API Tokens → Create Token*):
@@ -135,7 +135,7 @@ Everything deploys from GitHub Actions; no local tooling needed. The live instan
    - `CF_DEPLOY_TOKEN` (used by the deploy workflow): template **Edit Cloudflare Workers**, plus *Account → D1 → Edit* and *Zone → DNS → Edit* (zone resources: only your domain).
 3. **GitHub Secrets** (repo → *Settings → Secrets and variables → Actions*):
    `CF_ACCOUNT_ID`, `CF_D1_DATABASE_ID`, `CF_API_TOKEN`, `CF_DEPLOY_TOKEN`, `NVD_API_KEY` (free, from nvd.nist.gov).
-4. *(Optional, recommended)* add the **repository variable** `CUSTOM_DOMAIN`, e.g. `feed.example.com` (the zone must be on Cloudflare and the hostname must not have an existing CNAME). The Worker is then served only there: `workers.dev` and preview URLs are switched off.
+4. *(Optional, recommended)* add the **repository variable** `CUSTOM_DOMAIN`, e.g. `feed.example.com` (the zone must be on Cloudflare and the hostname must not have an existing CNAME). The Worker is then served only there: `workers.dev` and preview URLs are switched off, and any previously attached custom domain is detached automatically. When renaming, update the Access application's domain **first**, then the variable.
 5. Run **Actions → deploy → Run workflow**. It applies `db/schema.sql`, seeds the default watchlist, and deploys the Worker (Cloudflare creates the DNS record and TLS certificate for the custom domain).
 6. **Cloudflare Access** (*Zero Trust → Access → Applications → Add → Self-hosted*): protect the app hostname, allow only your email (one-time PIN or GitHub login). Open the app: it shows a setup screen with your `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`. Add both as **repository variables**. `APP_URL` defaults to `https://$CUSTOM_DOMAIN`. Re-run **deploy**. Until Access is configured, the API refuses every request (fail closed).
 7. Run **Actions → fetch → Run workflow** once. After that it runs every 2 hours.

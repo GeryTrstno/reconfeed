@@ -11,3 +11,14 @@ html { -webkit-tap-highlight-color: transparent; }
 body { padding-bottom: env(safe-area-inset-bottom); }
 .scrollbar-none { scrollbar-width: none; }
 .scrollbar-none::-webkit-scrollbar { display: none; }
+
+/* Thin, subtle scrollbars that match the dark theme */
+html { color-scheme: dark; }
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(51 65 85 / 0.7) transparent;
+}
+*:hover { scrollbar-color: rgb(71 85 105 / 0.9) transparent; }
+/* Panels: scrollbar only appears while hovering */
+.scrollbar-hover { scrollbar-color: transparent transparent; }
+.scrollbar-hover:hover { scrollbar-color: rgb(71 85 105 / 0.8) transparent; }

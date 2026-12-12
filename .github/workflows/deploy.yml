@@ -97,6 +97,26 @@ jobs:
       - name: Deploy Worker
         if: steps.cfg.outputs.ready == 'true'
         run: npx wrangler deploy
+      - name: Remove stale custom domains (e.g. after renaming CUSTOM_DOMAIN)
+        if: steps.cfg.outputs.ready == 'true' && vars.CUSTOM_DOMAIN != ''
+        env:
+          KEEP: ${{ vars.CUSTOM_DOMAIN }}
+        run: |
+          api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/domains"
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api?service=reconfeed" > /tmp/domains.json
+          python3 - <<'PY' > /tmp/stale.txt
+          import json, os
+          keep = os.environ["KEEP"].strip().lower()
+          for d in json.load(open("/tmp/domains.json")).get("result", []):
+              if d.get("service") == "reconfeed" and d.get("hostname", "").lower() != keep:
+                  print(d["id"], d["hostname"])
+          PY
+          while read -r id host; do
+            [[ -z "$id" ]] && continue
+            echo "Detaching stale custom domain: $host"
+            curl -fsS -X DELETE -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api/$id" > /dev/null
+          done < /tmp/stale.txt
+          echo "Custom domain in use: $KEEP"
       - name: Sync Telegram secrets (optional)
         if: steps.cfg.outputs.ready == 'true'
         env:

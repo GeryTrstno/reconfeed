@@ -50,7 +50,7 @@ function daysUntil(iso: string | null): string {
 export function RightRail({ data, update, onOpen }: { data: Highlights | null; update: (p: Partial<Filters>) => void; onOpen: (i: Item) => void }) {
   if (!data) return null;
   return (
-    <aside className="sticky top-[84px] hidden max-h-[calc(100dvh-100px)] space-y-4 overflow-y-auto pb-6 xl:block">
+    <aside className="scrollbar-hover sticky top-[84px] hidden max-h-[calc(100dvh-100px)] space-y-4 overflow-y-auto pr-1 pb-6 xl:block">
       <Panel
         icon={<ShieldAlert className="size-4" />}
         title="CVE kritis · 3 hari"

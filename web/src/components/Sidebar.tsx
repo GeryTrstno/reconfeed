@@ -57,7 +57,7 @@ export function Sidebar({ f, stats, tags, unread, update, openSettings }: Props)
         </div>
       </div>
 
-      <div className="flex-1 space-y-6 overflow-y-auto px-3 pb-4">
+      <div className="scrollbar-hover flex-1 space-y-6 overflow-y-auto px-3 pb-4">
         {stats && stats.critical_24h > 0 && (
           <button
             onClick={() => update({ tab: "cve", critical: true })}
