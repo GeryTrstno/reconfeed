@@ -1,8 +1,9 @@
 import { CheckCheck, Loader2, RefreshCw, Search, Settings, ShieldAlert, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "./api";
+import { api, SetupRequired, type SetupInfo } from "./api";
 import { ItemCard } from "./components/ItemCard";
 import { SettingsSheet } from "./components/SettingsSheet";
+import { SetupScreen } from "./components/SetupScreen";
 import { NAV, Sidebar } from "./components/Sidebar";
 import type { Filters, Item, Stats } from "./types";
 
@@ -57,6 +58,7 @@ export default function App() {
   const [tags, setTags] = useState<{ tag: string; n: number }[]>([]);
   const [settings, setSettings] = useState(false);
   const [qInput, setQInput] = useState(f.q);
+  const [setup, setSetup] = useState<SetupInfo | null>(null);
   const reqId = useRef(0);
 
   const update = (patch: Partial<Filters>) => setF((prev) => ({ ...prev, ...patch }));
@@ -71,14 +73,22 @@ export default function App() {
       setItems((prev) => (offset ? [...prev, ...res.items] : res.items));
       setNext(res.next_offset);
     } catch (e) {
-      if (id === reqId.current) setError("Gagal memuat data. Coba lagi.");
+      if (e instanceof SetupRequired) setSetup(e.info);
+      else if (id === reqId.current) setError("Gagal memuat data. Coba lagi.");
       console.error(e);
     } finally {
       if (id === reqId.current) setLoading(false);
     }
   }, []);
 
-  const loadStats = useCallback(() => api.stats().then(setStats).catch(console.error), []);
+  const loadStats = useCallback(
+    () =>
+      api
+        .stats()
+        .then(setStats)
+        .catch((e) => (e instanceof SetupRequired ? setSetup(e.info) : console.error(e))),
+    [],
+  );
 
   useEffect(() => {
     writeHash(f);
@@ -86,7 +96,7 @@ export default function App() {
   }, [f, load]);
   useEffect(() => {
     loadStats();
-    api.tags().then(setTags).catch(console.error);
+    api.tags().then(setTags).catch(() => undefined);
   }, [loadStats]);
 
   // debounce search box
@@ -160,6 +170,14 @@ export default function App() {
     </label>
   );
   const iconBtn = "rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-slate-100";
+
+  if (setup) {
+    return (
+      <div className="min-h-dvh px-4">
+        <SetupScreen info={setup} />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-dvh">

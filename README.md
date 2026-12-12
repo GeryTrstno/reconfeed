@@ -63,7 +63,7 @@ flowchart LR
 
 ## Security notes (threat model, short)
 
-- **AuthN/Z**: single user behind Cloudflare Access. The API verifies `Cf-Access-Jwt-Assertion` itself. `AUTH_DISABLED` exists only for local dev (`.dev.vars`).
+- **AuthN/Z**: single user behind Cloudflare Access. The API verifies `Cf-Access-Jwt-Assertion` itself (RS256 signature via team JWKS, issuer, audience). Until both `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are set, the API fails closed and only shows a setup screen with the values read from the Access token, so no dashboard digging is needed. `AUTH_DISABLED` exists only for local dev (`.dev.vars`). Covered by tests with locally signed JWTs (valid, wrong audience, wrong issuer, garbage).
 - **Injection**: all SQL is parameterized. Search input is reduced to quoted FTS5 tokens, so FTS operators can't be injected. Item IDs are validated against an allow-list regex. Tests cover this.
 - **XSS**: React escapes all feed content, and summaries are stripped to plain text at ingest. Telegram digest text is HTML-escaped (tested). External links use `rel="noopener noreferrer"`.
 - **Secrets**: Cloudflare token (D1 edit scope only), NVD key, and Telegram token live in GitHub Secrets / Worker secrets, never in the repo.
@@ -118,7 +118,7 @@ Everything deploys from GitHub Actions; no local tooling needed. The live instan
    `CF_ACCOUNT_ID`, `CF_D1_DATABASE_ID`, `CF_API_TOKEN`, `CF_DEPLOY_TOKEN`, `NVD_API_KEY` (free, from nvd.nist.gov).
 4. *(Optional, recommended)* add the **repository variable** `CUSTOM_DOMAIN`, e.g. `feed.example.com` (the zone must be on Cloudflare and the hostname must not have an existing CNAME). The Worker is then served only there: `workers.dev` and preview URLs are switched off.
 5. Run **Actions → deploy → Run workflow**. It applies `db/schema.sql`, seeds the default watchlist, and deploys the Worker (Cloudflare creates the DNS record and TLS certificate for the custom domain).
-6. **Cloudflare Access** (*Zero Trust → Access → Applications → Add → Self-hosted*): protect the app hostname, allow only your email (one-time PIN or GitHub login). Then add the **repository variables** `ACCESS_TEAM_DOMAIN` (e.g. `yourteam.cloudflareaccess.com`) and `ACCESS_AUD` (the application's AUD tag). `APP_URL` defaults to `https://$CUSTOM_DOMAIN`. Re-run **deploy**. Until Access is configured, the API refuses every request (fail closed).
+6. **Cloudflare Access** (*Zero Trust → Access → Applications → Add → Self-hosted*): protect the app hostname, allow only your email (one-time PIN or GitHub login). Open the app: it shows a setup screen with your `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`. Add both as **repository variables**. `APP_URL` defaults to `https://$CUSTOM_DOMAIN`. Re-run **deploy**. Until Access is configured, the API refuses every request (fail closed).
 7. Run **Actions → fetch → Run workflow** once. After that it runs every 2 hours.
 8. **Telegram digest (optional)**: create a bot with @BotFather, send it a message, get your chat id, add secrets `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`, and re-run **deploy**. Test from *Pengaturan → Kirim digest sekarang*.
 

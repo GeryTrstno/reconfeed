@@ -1,5 +1,16 @@
 import type { Filters, Item, Stats, WatchTerm } from "./types";
 
+export interface SetupInfo {
+  detected: { team_domain?: string; aud?: string };
+  verified: boolean;
+}
+
+export class SetupRequired extends Error {
+  constructor(public info: SetupInfo) {
+    super("setup_required");
+  }
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const resp = await fetch(`/api${path}`, {
     ...init,
@@ -10,6 +21,10 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     // Cloudflare Access session expired: reload to go through the login flow again.
     window.location.reload();
     throw new Error("unauthorized");
+  }
+  if (resp.status === 503) {
+    const body = await resp.json().catch(() => null);
+    if (body?.error === "setup_required") throw new SetupRequired(body as SetupInfo);
   }
   if (!resp.ok) throw new Error(`${resp.status} ${await resp.text()}`);
   return resp.json() as Promise<T>;
