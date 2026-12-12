@@ -56,3 +56,10 @@ def test_helpers():
     assert canonical_url("HTTPS://News.Example.com/a/?utm_source=x&id=1#top") == "https://news.example.com/a?id=1"
     assert clean_text("<p>a   b</p>") == "a b"
     assert clean_text("word " * 200, 20).endswith("…")
+
+
+def test_nvd_skips_old_reanalysed_cves(client):
+    from datetime import timedelta
+    late = Context(client=client, since=SINCE, now=NOW + timedelta(days=60), config={"nvd_max_age_days": 30})
+    # CVE-2026-1111 is in KEV, so it is kept even though it is now "old"
+    assert [i.id for i in nvd.fetch(late)] == ["cve:CVE-2026-1111"]

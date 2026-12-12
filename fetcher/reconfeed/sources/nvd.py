@@ -72,7 +72,10 @@ def fetch(ctx: Context) -> list[Item]:
     headers = {"apiKey": api_key} if api_key else {}
     interval = 0.7 if api_key else 6.5  # 50 req/30s with key, 5 req/30s without
     start = max(ctx.since, ctx.now - MAX_WINDOW)
+    max_age = timedelta(days=ctx.config.get("nvd_max_age_days", 30))
+    oldest = iso(ctx.now - max_age)
     items: list[Item] = []
+    skipped = 0
     index, total = 0, None
     while total is None or index < total:
         resp = ctx.client.get(API, headers=headers, min_interval=interval, params={
@@ -83,8 +86,13 @@ def fetch(ctx: Context) -> list[Item]:
         data = resp.json()
         total = data.get("totalResults", 0)
         for v in data.get("vulnerabilities", []):
-            if (it := parse(v)) is not None:
-                items.append(it)
+            if (it := parse(v)) is None:
+                continue
+            if not it.in_kev and it.published_at and it.published_at < oldest:
+                skipped += 1  # old CVE that was merely re-analysed: not news, saves D1 writes
+                continue
+            items.append(it)
         index += data.get("resultsPerPage") or PAGE
         log.info("nvd: %d/%d", min(index, total), total)
+    log.info("nvd: kept %d, skipped %d re-analysed CVEs older than %s", len(items), skipped, max_age)
     return items

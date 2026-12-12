@@ -5,6 +5,7 @@ settings:
   overlap_hours: 1         # re-read a little to avoid gaps between runs
   min_interval: 1.0        # seconds between requests to the same host
   ctftime_days_ahead: 45
+  nvd_max_age_days: 30     # NVD re-analyses old CVEs constantly; skip those unless they are in KEV
   retention_news_days: 180
   retention_cve_days: 365
   cache_dir: .cache
@@ -21,9 +22,10 @@ feeds:
   # --- Research (useful for web/mobile VAPT)
   - {name: portswigger-research, url: "https://portswigger.net/research/rss", category: news, tags: [research, web]}
   - {name: project-zero, url: "https://googleprojectzero.blogspot.com/feeds/posts/default", category: news, tags: [research]}
-  # --- Indonesian tech media (verify)
-  - {name: detikinet, url: "https://rss.detik.com/index.php/inet", category: news, lang: id, tags: [indonesia]}
-  - {name: kompas-tekno, url: "https://tekno.kompas.com/rss", category: news, lang: id, tags: [indonesia], verify: true}
+  # --- Indonesian tech media
+  - {name: detikinet, url: "https://inet.detik.com/rss", category: news, lang: id, tags: [indonesia]}
+  # Kompas Tekno has no public RSS endpoint (tekno.kompas.com/rss returns 404); kept disabled.
+  - {name: kompas-tekno, url: "https://tekno.kompas.com/rss", category: news, lang: id, tags: [indonesia], enabled: false}
 
 watchlist:
   - {term: Fortinet, kind: vendor, weight: 40}
