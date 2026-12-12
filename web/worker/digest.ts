@@ -14,8 +14,25 @@ interface Row {
   priority: number;
 }
 
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const link = (r: Row) => (r.url ? `<a href="${esc(r.url)}">${esc(r.title.slice(0, 140))}</a>` : esc(r.title.slice(0, 140)));
+const esc = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+/** Only http(s) URLs are allowed in an href (Telegram HTML), mirroring the web UI. */
+const safeUrl = (url: string | null | undefined): string | null => {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    return u.protocol === "http:" || u.protocol === "https:" ? url : null;
+  } catch {
+    return null;
+  }
+};
+
+const link = (r: Row) => {
+  const label = esc(r.title.slice(0, 140));
+  const url = safeUrl(r.url);
+  return url ? `<a href="${esc(url)}">${label}</a>` : label;
+};
 
 export function formatDigest(crit: Row[], watch: Row[], news: Row[], events: Row[], appUrl?: string): string {
   const date = new Intl.DateTimeFormat("id-ID", { dateStyle: "full", timeZone: "Asia/Jakarta" }).format(new Date());
@@ -36,7 +53,8 @@ export function formatDigest(crit: Row[], watch: Row[], news: Row[], events: Row
     return `${link(r)} <i>${esc(d)} WIB</i>`;
   });
   if (parts.length === 1) parts.push("\nTidak ada item baru yang menonjol hari ini.");
-  if (appUrl) parts.push(`\n<a href="${esc(appUrl)}">Buka dashboard</a>`);
+  const appHref = safeUrl(appUrl);
+  if (appHref) parts.push(`\n<a href="${esc(appHref)}">Buka dashboard</a>`);
   return parts.join("\n").slice(0, 4000); // Telegram limit is 4096 chars
 }
 

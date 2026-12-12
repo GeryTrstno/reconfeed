@@ -1,6 +1,6 @@
 import { ArrowRight, CalendarDays, Flag, ShieldAlert, Star } from "lucide-react";
 import type { ReactNode } from "react";
-import { cvssClass, sourceLabel, wib } from "../format";
+import { cvssClass, safeHref, sourceLabel, wib } from "../format";
 import type { Filters, Highlights, Item } from "../types";
 
 function Panel({ icon, title, tone, onMore, children }: { icon: ReactNode; title: string; tone: string; onMore?: () => void; children: ReactNode }) {
@@ -28,7 +28,7 @@ function Row({ item, meta, onOpen }: { item: Item; meta: ReactNode; onOpen: (i: 
   return (
     <li>
       <a
-        href={item.url ?? "#"}
+        href={safeHref(item.url)}
         target="_blank"
         rel="noopener noreferrer"
         onClick={() => onOpen(item)}

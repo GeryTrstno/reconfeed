@@ -53,6 +53,16 @@ def canonical_url(url: str) -> str:
     return urlunsplit((parts.scheme.lower() or "https", parts.netloc.lower(), path, urlencode(query), ""))
 
 
+def safe_url(url: str | None) -> str | None:
+    """Only keep http(s) links. Blocks javascript:/data:/etc. from a feed ending up in an
+    <a href> the user clicks (stored XSS), since item URLs come from external sources."""
+    if not url:
+        return None
+    url = url.strip()
+    scheme = urlsplit(url).scheme.lower()
+    return url if scheme in ("http", "https") else None
+
+
 def short_hash(text: str) -> str:
     return hashlib.sha1(text.encode(), usedforsecurity=False).hexdigest()[:16]
 
@@ -88,6 +98,10 @@ class Item:
     event_start: str | None = None
     event_end: str | None = None
     extra: dict = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        # Every source funnels through here, so URL-scheme validation is enforced once.
+        self.url = safe_url(self.url)
 
     def merge(self, other: Item) -> Item:
         """Combine two records of the same id (e.g. NVD + GHSA + KEV for one CVE)."""

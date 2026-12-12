@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from reconfeed.models import canonical_url, clean_text
+from reconfeed.models import Item, canonical_url, clean_text, safe_url
 from reconfeed.sources import Context, ctftime, exploitdb, ghsa, kev, nvd, rss
 
 NOW = datetime(2026, 12, 11, 6, 0, tzinfo=UTC)
@@ -63,3 +63,19 @@ def test_nvd_skips_old_reanalysed_cves(client):
     late = Context(client=client, since=SINCE, now=NOW + timedelta(days=60), config={"nvd_max_age_days": 30})
     # CVE-2026-1111 is in KEV, so it is kept even though it is now "old"
     assert [i.id for i in nvd.fetch(late)] == ["cve:CVE-2026-1111"]
+
+
+def test_safe_url_blocks_dangerous_schemes():
+    assert safe_url("https://example.com/x") == "https://example.com/x"
+    assert safe_url("http://example.com") == "http://example.com"
+    assert safe_url("javascript:alert(1)") is None
+    assert safe_url("JavaScript:alert(1)") is None
+    assert safe_url("  data:text/html;base64,AAAA  ") is None
+    assert safe_url("") is None
+    assert safe_url(None) is None
+
+
+def test_item_sanitises_url_on_construction():
+    # A malicious feed link must never reach the stored row / rendered href.
+    assert Item(id="news:1", category="news", source="x", title="t", url="javascript:alert(1)").url is None
+    assert Item(id="news:2", category="news", source="x", title="t", url="https://ok/").url == "https://ok/"
