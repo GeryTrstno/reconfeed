@@ -57,7 +57,7 @@ jobs:
           path: fetcher/.cache
           key: fetch-cache-${{ github.run_id }}
           restore-keys: fetch-cache-
-      - run: pip install .
+      - run: pip install -e .   # editable: config/ and db/ are read from the checkout
         if: steps.cfg.outputs.ready == 'true'
       - name: Fetch and upsert into Cloudflare D1
         if: steps.cfg.outputs.ready == 'true'
