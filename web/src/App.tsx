@@ -3,15 +3,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { ItemCard } from "./components/ItemCard";
 import { SettingsSheet } from "./components/SettingsSheet";
+import { NAV, Sidebar } from "./components/Sidebar";
 import type { Filters, Item, Stats } from "./types";
 
-const TABS: { key: Filters["tab"]; label: string }[] = [
-  { key: "all", label: "Semua" },
-  { key: "cve", label: "CVE & Advisory" },
-  { key: "news", label: "Berita" },
-  { key: "event", label: "Event & CTF" },
-  { key: "bookmarks", label: "Bookmark" },
-];
+const TABS = NAV;
 
 const DEFAULT: Filters = { tab: "all", q: "", tag: "", critical: false, watch: false, unread: false, sort: "recent", days: 7 };
 
@@ -59,6 +54,7 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [stats, setStats] = useState<Stats | null>(null);
+  const [tags, setTags] = useState<{ tag: string; n: number }[]>([]);
   const [settings, setSettings] = useState(false);
   const [qInput, setQInput] = useState(f.q);
   const reqId = useRef(0);
@@ -90,6 +86,7 @@ export default function App() {
   }, [f, load]);
   useEffect(() => {
     loadStats();
+    api.tags().then(setTags).catch(console.error);
   }, [loadStats]);
 
   // debounce search box
@@ -114,142 +111,184 @@ export default function App() {
   const unread = (cat?: string) =>
     stats?.categories.filter((c) => !cat || c.category === cat).reduce((n, c) => n + (c.unread ?? 0), 0) ?? 0;
 
+  const refresh = () => {
+    load(f);
+    loadStats();
+  };
+  const markAllRead = async () => {
+    await api.readAll(["cve", "news", "event"].includes(f.tab) ? f.tab : undefined);
+    setItems((xs) => xs.map((x) => ({ ...x, read_at: x.read_at ?? new Date().toISOString() })));
+    loadStats();
+  };
+  const title = TABS.find((t) => t.key === f.tab)?.label ?? "Semua";
+
+  const sortSelect = (
+    <select
+      value={f.sort}
+      onChange={(e) => update({ sort: e.target.value as Filters["sort"] })}
+      className="shrink-0 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs lg:py-2 lg:text-sm"
+      aria-label="Urutan"
+    >
+      <option value="recent">Terbaru</option>
+      <option value="priority">Prioritas</option>
+    </select>
+  );
+  const daysSelect =
+    f.tab !== "event" && f.tab !== "bookmarks" ? (
+      <select
+        value={f.days}
+        onChange={(e) => update({ days: Number(e.target.value) })}
+        className="shrink-0 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs lg:py-2 lg:text-sm"
+        aria-label="Rentang waktu"
+      >
+        <option value={1}>24 jam</option>
+        <option value={3}>3 hari</option>
+        <option value={7}>7 hari</option>
+        <option value={30}>30 hari</option>
+      </select>
+    ) : null;
+  const searchBox = (
+    <label className="relative block flex-1">
+      <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-500" />
+      <input
+        value={qInput}
+        onChange={(e) => setQInput(e.target.value)}
+        type="search"
+        placeholder="Cari CVE, vendor, judul berita…"
+        className="w-full rounded-lg border border-slate-700 bg-slate-900/80 py-2 pr-3 pl-9 text-sm outline-none placeholder:text-slate-500 focus:border-cyan-500"
+      />
+    </label>
+  );
+  const iconBtn = "rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-slate-100";
+
   return (
-    <div className="mx-auto min-h-dvh max-w-3xl px-3 pb-16 sm:px-5">
-      <header className="sticky top-0 z-30 -mx-3 border-b border-slate-800/80 bg-[#0b1220]/90 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2 backdrop-blur sm:-mx-5 sm:px-5">
-        <div className="flex items-center gap-2">
-          <img src="/favicon.svg" alt="" className="size-7" />
-          <h1 className="text-lg font-bold tracking-tight">
-            Recon<span className="text-cyan-400">Feed</span>
-          </h1>
-          {stats && stats.critical_24h > 0 && (
-            <button
-              onClick={() => update({ tab: "cve", critical: true })}
-              className="ml-1 inline-flex items-center gap-1 rounded-full bg-red-500/15 px-2 py-0.5 text-xs font-semibold text-red-300"
-              title="CVE kritis 24 jam terakhir"
-            >
-              <ShieldAlert className="size-3.5" /> {stats.critical_24h} kritis
+    <div className="min-h-dvh">
+      <Sidebar f={f} stats={stats} tags={tags} unread={unread} update={update} openSettings={() => setSettings(true)} />
+
+      <div className="lg:pl-64">
+        {/* Mobile header */}
+        <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#0b1220]/90 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2 backdrop-blur sm:px-5 lg:hidden">
+          <div className="flex items-center gap-2">
+            <img src="/favicon.svg" alt="" className="size-7" />
+            <h1 className="text-lg font-bold tracking-tight">
+              Recon<span className="text-cyan-400">Feed</span>
+            </h1>
+            {stats && stats.critical_24h > 0 && (
+              <button
+                onClick={() => update({ tab: "cve", critical: true })}
+                className="ml-1 inline-flex items-center gap-1 rounded-full bg-red-500/15 px-2 py-0.5 text-xs font-semibold text-red-300"
+                title="CVE kritis 24 jam terakhir"
+              >
+                <ShieldAlert className="size-3.5" /> {stats.critical_24h} kritis
+              </button>
+            )}
+            <div className="ml-auto flex items-center gap-1">
+              <button onClick={refresh} className={iconBtn} aria-label="Muat ulang">
+                <RefreshCw className={`size-4.5 ${loading ? "animate-spin" : ""}`} />
+              </button>
+              <button onClick={() => setSettings(true)} className={iconBtn} aria-label="Pengaturan">
+                <Settings className="size-4.5" />
+              </button>
+            </div>
+          </div>
+          <div className="mt-2">{searchBox}</div>
+          <nav className="scrollbar-none mt-2 -mb-2 flex gap-1 overflow-x-auto" aria-label="Kategori">
+            {TABS.map((t) => {
+              const n = t.key === "all" ? unread() : t.key === "bookmarks" ? 0 : unread(t.key);
+              const active = f.tab === t.key;
+              return (
+                <button
+                  key={t.key}
+                  onClick={() => update({ tab: t.key })}
+                  className={`shrink-0 border-b-2 px-3 py-2 text-sm font-medium transition ${
+                    active ? "border-cyan-400 text-slate-100" : "border-transparent text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  {t.label}
+                  {n > 0 && <span className="ml-1.5 rounded-full bg-slate-800 px-1.5 text-[11px] text-slate-300">{n > 99 ? "99+" : n}</span>}
+                </button>
+              );
+            })}
+          </nav>
+        </header>
+
+        {/* Desktop top bar */}
+        <header className="sticky top-0 z-20 hidden border-b border-slate-800/80 bg-[#0b1220]/90 backdrop-blur lg:block">
+          <div className="mx-auto flex max-w-5xl items-center gap-3 px-8 py-3">
+            {searchBox}
+            {sortSelect}
+            {daysSelect}
+            <button onClick={markAllRead} className={iconBtn} title="Tandai semua sudah dibaca" aria-label="Tandai semua sudah dibaca">
+              <CheckCheck className="size-4.5" />
             </button>
-          )}
-          <div className="ml-auto flex items-center gap-1">
-            <button
-              onClick={() => {
-                load(f);
-                loadStats();
-              }}
-              className="rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
-              aria-label="Muat ulang"
-            >
+            <button onClick={refresh} className={iconBtn} title="Muat ulang" aria-label="Muat ulang">
               <RefreshCw className={`size-4.5 ${loading ? "animate-spin" : ""}`} />
             </button>
-            <button onClick={() => setSettings(true)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-slate-100" aria-label="Pengaturan">
-              <Settings className="size-4.5" />
+          </div>
+        </header>
+
+        <div className="mx-auto max-w-5xl px-3 pb-16 sm:px-5 lg:px-8">
+          {/* Desktop page title */}
+          <div className="hidden items-end gap-3 pt-6 pb-1 lg:flex">
+            <h2 className="text-xl font-semibold text-slate-100">{title}</h2>
+            <p className="pb-0.5 text-sm text-slate-500">
+              {items.length}
+              {next != null ? "+" : ""} item
+              {f.critical && " · kritis"}
+              {f.watch && " · watchlist"}
+              {f.unread && " · belum dibaca"}
+            </p>
+            {f.tag && (
+              <button onClick={() => update({ tag: "" })} className="mb-0.5 inline-flex items-center gap-1 rounded-full bg-slate-700 px-2.5 py-0.5 text-xs">
+                #{f.tag} <X className="size-3" />
+              </button>
+            )}
+          </div>
+
+          {/* Mobile filter chips */}
+          <div className="scrollbar-none mt-3 flex items-center gap-2 overflow-x-auto pb-1 lg:hidden">
+            <Chip on={f.critical} onClick={() => update({ critical: !f.critical })}>🔴 Kritis</Chip>
+            <Chip on={f.watch} onClick={() => update({ watch: !f.watch })}>★ Watchlist</Chip>
+            <Chip on={f.unread} onClick={() => update({ unread: !f.unread })}>Belum dibaca</Chip>
+            {f.tag && (
+              <button onClick={() => update({ tag: "" })} className="inline-flex shrink-0 items-center gap-1 rounded-full bg-slate-700 px-3 py-1 text-xs">
+                #{f.tag} <X className="size-3" />
+              </button>
+            )}
+            <span className="ml-auto" />
+            {sortSelect}
+            {daysSelect}
+            <button onClick={markAllRead} className="shrink-0 rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100" aria-label="Tandai semua sudah dibaca">
+              <CheckCheck className="size-4" />
             </button>
           </div>
-        </div>
 
-        <label className="relative mt-2 block">
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-500" />
-          <input
-            value={qInput}
-            onChange={(e) => setQInput(e.target.value)}
-            type="search"
-            placeholder="Cari CVE, vendor, judul berita…"
-            className="w-full rounded-lg border border-slate-700 bg-slate-900/80 py-2 pr-3 pl-9 text-sm outline-none placeholder:text-slate-500 focus:border-cyan-500"
-          />
-        </label>
-
-        <nav className="scrollbar-none mt-2 -mb-2 flex gap-1 overflow-x-auto" aria-label="Kategori">
-          {TABS.map((t) => {
-            const n = t.key === "all" ? unread() : t.key === "bookmarks" ? 0 : unread(t.key);
-            const active = f.tab === t.key;
-            return (
-              <button
-                key={t.key}
-                onClick={() => update({ tab: t.key })}
-                className={`shrink-0 border-b-2 px-3 py-2 text-sm font-medium transition ${
-                  active ? "border-cyan-400 text-slate-100" : "border-transparent text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                {t.label}
-                {n > 0 && <span className="ml-1.5 rounded-full bg-slate-800 px-1.5 text-[11px] text-slate-300">{n > 99 ? "99+" : n}</span>}
+          <main className="mt-3 space-y-3 lg:mt-4">
+            {error && <p className="rounded-lg border border-red-500/40 bg-red-950/30 p-3 text-sm text-red-300">{error}</p>}
+            {items.map((it) => (
+              <ItemCard
+                key={it.id}
+                item={it}
+                onOpen={(x) => !x.read_at && markRead(x, true)}
+                onToggleRead={(x) => markRead(x, !x.read_at)}
+                onToggleBookmark={toggleBookmark}
+                onTag={(tag) => update({ tag })}
+              />
+            ))}
+            {!loading && !items.length && !error && <p className="py-16 text-center text-sm text-slate-500">Tidak ada item untuk filter ini.</p>}
+            {loading && (
+              <div className="flex justify-center py-6">
+                <Loader2 className="size-5 animate-spin text-slate-500" />
+              </div>
+            )}
+            {next != null && !loading && (
+              <button onClick={() => load(f, next)} className="w-full rounded-lg border border-slate-800 py-2.5 text-sm text-slate-300 hover:bg-slate-900">
+                Muat lebih banyak
               </button>
-            );
-          })}
-        </nav>
-      </header>
-
-      <div className="scrollbar-none mt-3 flex items-center gap-2 overflow-x-auto pb-1">
-        <Chip on={f.critical} onClick={() => update({ critical: !f.critical })}>🔴 Kritis</Chip>
-        <Chip on={f.watch} onClick={() => update({ watch: !f.watch })}>★ Watchlist</Chip>
-        <Chip on={f.unread} onClick={() => update({ unread: !f.unread })}>Belum dibaca</Chip>
-        {f.tag && (
-          <button onClick={() => update({ tag: "" })} className="inline-flex shrink-0 items-center gap-1 rounded-full bg-slate-700 px-3 py-1 text-xs">
-            #{f.tag} <X className="size-3" />
-          </button>
-        )}
-        <select
-          value={f.sort}
-          onChange={(e) => update({ sort: e.target.value as Filters["sort"] })}
-          className="ml-auto shrink-0 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs"
-          aria-label="Urutan"
-        >
-          <option value="recent">Terbaru</option>
-          <option value="priority">Prioritas</option>
-        </select>
-        {f.tab !== "event" && f.tab !== "bookmarks" && (
-          <select
-            value={f.days}
-            onChange={(e) => update({ days: Number(e.target.value) })}
-            className="shrink-0 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs"
-            aria-label="Rentang waktu"
-          >
-            <option value={1}>24 jam</option>
-            <option value={3}>3 hari</option>
-            <option value={7}>7 hari</option>
-            <option value={30}>30 hari</option>
-          </select>
-        )}
-        <button
-          onClick={async () => {
-            await api.readAll(["cve", "news", "event"].includes(f.tab) ? f.tab : undefined);
-            setItems((xs) => xs.map((x) => ({ ...x, read_at: x.read_at ?? new Date().toISOString() })));
-            loadStats();
-          }}
-          className="shrink-0 rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
-          title="Tandai semua sudah dibaca"
-          aria-label="Tandai semua sudah dibaca"
-        >
-          <CheckCheck className="size-4" />
-        </button>
+            )}
+          </main>
+        </div>
       </div>
-
-      <main className="mt-3 space-y-3">
-        {error && <p className="rounded-lg border border-red-500/40 bg-red-950/30 p-3 text-sm text-red-300">{error}</p>}
-        {items.map((it) => (
-          <ItemCard
-            key={it.id}
-            item={it}
-            onOpen={(x) => !x.read_at && markRead(x, true)}
-            onToggleRead={(x) => markRead(x, !x.read_at)}
-            onToggleBookmark={toggleBookmark}
-            onTag={(tag) => update({ tag })}
-          />
-        ))}
-        {!loading && !items.length && !error && (
-          <p className="py-16 text-center text-sm text-slate-500">Tidak ada item untuk filter ini.</p>
-        )}
-        {loading && (
-          <div className="flex justify-center py-6">
-            <Loader2 className="size-5 animate-spin text-slate-500" />
-          </div>
-        )}
-        {next != null && !loading && (
-          <button onClick={() => load(f, next)} className="w-full rounded-lg border border-slate-800 py-2.5 text-sm text-slate-300 hover:bg-slate-900">
-            Muat lebih banyak
-          </button>
-        )}
-      </main>
 
       <SettingsSheet open={settings} onClose={() => setSettings(false)} stats={stats} onChanged={() => load(f)} />
     </div>
