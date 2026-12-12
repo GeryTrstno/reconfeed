@@ -36,6 +36,10 @@ export function buildItemsQuery(q: ItemQuery): { sql: string; params: unknown[] 
   if (q.category && (CATEGORIES as readonly string[]).includes(q.category)) {
     where.push("category = ?");
     params.push(q.category);
+  } else if (!q.bookmarked) {
+    // Events are dated by when they start, not when they were published, so they would swamp the
+    // mixed feed. They live in their own tab and in the "upcoming CTF" panel instead.
+    where.push("category <> 'event'");
   }
   if (isEvents) {
     where.push(`coalesce(event_end, event_start) >= ${ISO_NOW}`);

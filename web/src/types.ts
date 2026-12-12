@@ -49,3 +49,9 @@ export interface Filters {
   sort: "recent" | "priority";
   days: number;
 }
+
+export interface Highlights {
+  critical: Item[];
+  events: Item[];
+  watch: Item[];
+}

@@ -3,9 +3,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, SetupRequired, type SetupInfo } from "./api";
 import { ItemCard } from "./components/ItemCard";
 import { SettingsSheet } from "./components/SettingsSheet";
+import { RightRail } from "./components/RightRail";
 import { SetupScreen } from "./components/SetupScreen";
 import { NAV, Sidebar } from "./components/Sidebar";
-import type { Filters, Item, Stats } from "./types";
+import type { Filters, Highlights, Item, Stats } from "./types";
 
 const TABS = NAV;
 
@@ -56,6 +57,7 @@ export default function App() {
   const [error, setError] = useState("");
   const [stats, setStats] = useState<Stats | null>(null);
   const [tags, setTags] = useState<{ tag: string; n: number }[]>([]);
+  const [highlights, setHighlights] = useState<Highlights | null>(null);
   const [settings, setSettings] = useState(false);
   const [qInput, setQInput] = useState(f.q);
   const [setup, setSetup] = useState<SetupInfo | null>(null);
@@ -100,6 +102,7 @@ export default function App() {
   useEffect(() => {
     loadStats();
     api.tags().then(setTags).catch(() => undefined);
+    api.highlights().then(setHighlights).catch(() => undefined);
   }, [loadStats]);
 
   // debounce search box
@@ -127,6 +130,7 @@ export default function App() {
   const refresh = () => {
     load(f);
     loadStats();
+    api.highlights().then(setHighlights).catch(() => undefined);
   };
   const markAllRead = async () => {
     await api.readAll(["cve", "news", "event"].includes(f.tab) ? f.tab : undefined);
@@ -235,7 +239,7 @@ export default function App() {
 
         {/* Desktop top bar */}
         <header className="sticky top-0 z-20 hidden border-b border-slate-800/80 bg-[#0b1220]/90 backdrop-blur lg:block">
-          <div className="mx-auto flex max-w-5xl items-center gap-3 px-8 py-3">
+          <div className="mx-auto flex max-w-[1600px] items-center gap-3 px-8 py-3">
             {searchBox}
             {sortSelect}
             {daysSelect}
@@ -248,7 +252,8 @@ export default function App() {
           </div>
         </header>
 
-        <div className="mx-auto max-w-5xl px-3 pb-16 sm:px-5 lg:px-8">
+        <div className="mx-auto max-w-[1600px] px-3 pb-16 sm:px-5 lg:px-8 xl:grid xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start xl:gap-8">
+          <div className="min-w-0">
           {/* Desktop page title */}
           <div className="hidden items-end gap-3 pt-6 pb-1 lg:flex">
             <h2 className="text-xl font-semibold text-slate-100">{title}</h2>
@@ -308,6 +313,10 @@ export default function App() {
               </button>
             )}
           </main>
+          </div>
+          <div className="xl:pt-6">
+            <RightRail data={highlights} update={update} onOpen={(x) => !x.read_at && markRead(x, true)} />
+          </div>
         </div>
       </div>
 

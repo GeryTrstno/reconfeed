@@ -39,3 +39,11 @@ describe("formatDigest", () => {
     expect(text).toContain("CVSS 9.8 · KEV");
   });
 });
+
+describe("mixed feed", () => {
+  it("leaves events out of the 'all' feed but keeps them in bookmarks and their own tab", () => {
+    expect(buildItemsQuery({}).sql).toContain("category <> 'event'");
+    expect(buildItemsQuery({ bookmarked: true }).sql).not.toContain("category <> 'event'");
+    expect(buildItemsQuery({ category: "event" }).sql).not.toContain("category <> 'event'");
+  });
+});

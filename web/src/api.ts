@@ -1,4 +1,4 @@
-import type { Filters, Item, Stats, WatchTerm } from "./types";
+import type { Filters, Highlights, Item, Stats, WatchTerm } from "./types";
 
 export interface SetupInfo {
   detected: { team_domain?: string; aud?: string };
@@ -48,6 +48,7 @@ export function itemsQuery(f: Filters, offset = 0): string {
 export const api = {
   items: (f: Filters, offset = 0) => req<{ items: Item[]; next_offset: number | null }>(`/items?${itemsQuery(f, offset)}`),
   stats: () => req<Stats>("/stats"),
+  highlights: () => req<Highlights>("/highlights"),
   tags: () => req<{ tag: string; n: number }[]>("/tags"),
   setRead: (id: string, on: boolean) => req(`/items/${encodeURIComponent(id)}/read`, { method: on ? "PUT" : "DELETE" }),
   setBookmark: (id: string, on: boolean) =>

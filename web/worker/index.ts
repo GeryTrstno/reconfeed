@@ -70,10 +70,32 @@ app.get("/stats", async (c) => {
   return c.json({ categories: cats.results, critical_24h: (crit.results[0] as { n: number })?.n ?? 0, sources: sources.results });
 });
 
+// Right-hand panel on wide screens: what deserves attention right now.
+app.get("/highlights", async (c) => {
+  const db = c.env.DB;
+  const cols = "id, category, source, title, url, cvss, epss, in_kev, has_exploit, event_start, event_end, extra, watch_hits, priority";
+  const [crit, events, watch] = await db.batch<Record<string, unknown>>([
+    db.prepare(`SELECT ${cols} FROM v_items WHERE category = 'cve' AND is_critical = 1
+      AND coalesce(published_at, fetched_at) >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 days')
+      ORDER BY priority DESC, coalesce(published_at, fetched_at) DESC LIMIT 6`),
+    db.prepare(`SELECT ${cols} FROM v_items WHERE category = 'event' AND event_start >= ${ISO_NOW}
+      ORDER BY event_start ASC LIMIT 6`),
+    db.prepare(`SELECT ${cols} FROM v_items WHERE watch_hits <> '[]' AND category <> 'event'
+      AND coalesce(published_at, fetched_at) >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 days')
+      ORDER BY priority DESC LIMIT 6`),
+  ]);
+  return c.json({
+    critical: crit.results.map(parseItem),
+    events: events.results.map(parseItem),
+    watch: watch.results.map(parseItem),
+  });
+});
+
 app.get("/tags", async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT j.value AS tag, count(*) AS n FROM items, json_each(items.tags) j
      WHERE coalesce(published_at, fetched_at) >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-14 days')
+       AND j.value NOT LIKE 'cwe-%' AND j.value NOT IN ('critical', 'kev', 'exploit-available')
      GROUP BY j.value ORDER BY n DESC LIMIT 30`,
   ).all();
   return c.json(results);

@@ -26,12 +26,31 @@ As an offensive security engineer (web, mobile, and infra VAPT), I need to know 
 - **CVE & advisories**: NVD API 2.0, CISA KEV, GitHub Security Advisories, Exploit-DB index, and FIRST EPSS, all merged into one record per CVE.
 - **Risk-based highlighting**: an item counts as *critical* if CVSS ≥ 9 or it is in KEV. Priority also weighs public exploits, EPSS, and watchlist matches.
 - **Watchlist**: vendors, products, and keywords (e.g. `Fortinet`, `Android`, `Laravel`). Priority is computed at query time, so edits apply instantly to old items too.
-- **Security & tech news**: BleepingComputer, The Hacker News, Krebs, SecurityWeek, Dark Reading, PortSwigger Research, Project Zero, and Indonesian media (detikInet, Kompas Tekno).
+- **Security & tech news**: BleepingComputer, The Hacker News, Krebs, SecurityWeek, Dark Reading, PortSwigger Research, Project Zero, and Indonesian media (detikInet). Full list in [Data sources](#data-sources).
 - **CTF events**: upcoming events from CTFtime, with WIB times, format, duration, and weight.
 - **Auto-tagging** (RCE, SQLi, SSRF, auth bypass, ransomware, supply chain, Android/iOS, …), full-text search (SQLite FTS5), and filters.
 - **Read/unread, bookmarks**, "mark all read", and source health status.
+- **Highlights panel** on wide screens: critical CVEs, upcoming CTFs, and watchlist hits at a glance.
 - **PWA**: installable on Android and iOS, dark UI, offline view of the last loaded feed. UI in Bahasa Indonesia.
 - **Daily digest** to Telegram via a Worker Cron Trigger.
+
+## Data sources
+
+Every item comes from an official API, a published data file, or a site's own RSS feed. Nothing is scraped from HTML.
+
+| Source | Endpoint | What it provides | Auth | How often |
+|---|---|---|---|---|
+| **NVD CVE API 2.0** (NIST) | `services.nvd.nist.gov/rest/json/cves/2.0` | CVE details, CVSS v4/v3.1/v3/v2, CWE, affected CPE (vendor/product), references, `cisaExploitAdd` flag | Free API key (`NVD_API_KEY`), optional but 10× higher rate limit | Every 2 h, incremental by `lastModStartDate`; CVEs published > 30 days ago are skipped unless in KEV |
+| **CISA KEV** | `cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json` | CVEs exploited in the wild, ransomware use, remediation due date | None | Every 2 h (new entries since the last run) |
+| **GitHub Security Advisories** | `api.github.com/advisories?type=reviewed` | Reviewed advisories for npm, PyPI, Composer, Maven, Go, …; package names, CVSS, EPSS | `GITHUB_TOKEN` (provided by Actions) | Every 2 h, by `updated` date |
+| **Exploit-DB** (OffSec) | `gitlab.com/exploit-database/exploitdb/-/raw/main/files_exploits.csv` | Public exploits mapped to CVEs → "Exploit publik" badge; new exploits as items | None (official GitLab mirror, ETag-cached) | Every 2 h (304 Not Modified when unchanged) |
+| **FIRST EPSS** | `api.first.org/data/v1/epss` | Probability a CVE is exploited in the next 30 days | None | With every NVD batch |
+| **CTFtime** | `ctftime.org/api/v1/events/` | Upcoming CTFs (next 45 days): dates, format, weight, onsite/online, organizers | None | Every 2 h |
+| **RSS: security news** | BleepingComputer `bleepingcomputer.com/feed/` · The Hacker News `feeds.feedburner.com/TheHackersNews` · Krebs on Security `krebsonsecurity.com/feed/` · SecurityWeek `securityweek.com/feed/` · Dark Reading `darkreading.com/rss.xml` | Security news | None | Every 2 h (conditional GET) |
+| **RSS: research** | PortSwigger Research `portswigger.net/research/rss` · Google Project Zero `googleprojectzero.blogspot.com/feeds/posts/default` | Web/mobile/exploitation research | None | Every 2 h |
+| **RSS: Indonesia** | detikInet `inet.detik.com/rss` | Indonesian tech & security news | None | Every 2 h |
+
+All sources are configured in [`fetcher/config/sources.yaml`](fetcher/config/sources.yaml). Each fetch run writes its status to the `fetch_state` table, and the app shows that status under *Pengaturan → Status sumber*. Requests use the `ReconFeedBot` User-Agent, and RSS feeds honor `robots.txt`.
 
 ## Architecture
 
