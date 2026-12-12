@@ -84,7 +84,7 @@ flowchart LR
 ├── web/                     # Vite + React 19 + Tailwind 4 PWA, Hono API on Workers
 │   ├── worker/              # API, Access JWT auth, digest, SQL builders
 │   └── src/                 # UI
-└── .github/workflows/       # ci.yml, fetch.yml (cron)
+└── .github/workflows/       # ci.yml, fetch.yml (cron), deploy.yml
 ```
 
 ## Run locally
@@ -106,15 +106,30 @@ npm run db:local                            # apply schema to local D1
 npm run build && npm run dev:api            # http://localhost:8787
 ```
 
-## Deploy (≈15 minutes)
+## Deploy (≈15 minutes, all from the browser)
 
-1. **Cloudflare**: `cd web && npx wrangler login && npx wrangler d1 create reconfeed`, then put the `database_id` in `web/wrangler.jsonc`.
-2. Apply the schema: `npm run db:remote`, then seed the watchlist: `CF_...=... reconfeed seed` (or add terms in the UI).
-3. **Deploy the Worker + PWA**: `npm run deploy`. Optionally attach a custom domain in the dashboard.
-4. **Cloudflare Access** (Zero Trust → Access → Applications → Self-hosted): protect the app hostname *and* `*.workers.dev`, allow only your email. Copy the **AUD tag** and team domain into `ACCESS_AUD` / `ACCESS_TEAM_DOMAIN` in `wrangler.jsonc`, then redeploy.
-5. **GitHub Secrets** (repo → Settings → Secrets → Actions): `CF_ACCOUNT_ID`, `CF_D1_DATABASE_ID`, `CF_API_TOKEN` (custom token, *Account → D1 → Edit* only), `NVD_API_KEY` (free, from nvd.nist.gov).
-6. Run the **fetch** workflow once manually (Actions → fetch → Run workflow).
-7. **Telegram digest (optional)**: create a bot with @BotFather, get your chat id, then run `npx wrangler secret put TELEGRAM_BOT_TOKEN` and `npx wrangler secret put TELEGRAM_CHAT_ID`. Test it from Settings → "Kirim digest sekarang".
+Everything deploys from GitHub Actions; no local tooling needed.
+
+1. **Cloudflare D1**: dashboard → *Storage & Databases → D1* → **Create** a database named `reconfeed`. Copy its **Database ID**.
+2. **API tokens** (dashboard → *My Profile → API Tokens → Create Token*):
+   - `CF_API_TOKEN` (used by the fetcher): custom token, *Account → D1 → Edit* only.
+   - `CF_DEPLOY_TOKEN` (used by the deploy workflow): template **Edit Cloudflare Workers**, plus *Account → D1 → Edit*.
+3. **GitHub Secrets** (repo → *Settings → Secrets and variables → Actions*):
+   `CF_ACCOUNT_ID`, `CF_D1_DATABASE_ID`, `CF_API_TOKEN`, `CF_DEPLOY_TOKEN`, `NVD_API_KEY` (free, from nvd.nist.gov).
+4. Run **Actions → deploy → Run workflow**. It applies `db/schema.sql`, seeds the default watchlist, and deploys the Worker to `reconfeed.<your-subdomain>.workers.dev`.
+5. **Cloudflare Access** (*Zero Trust → Access → Applications → Add → Self-hosted*): protect the app hostname, allow only your email (one-time PIN or GitHub login). Then add these **repository variables**: `ACCESS_TEAM_DOMAIN` (e.g. `yourteam.cloudflareaccess.com`), `ACCESS_AUD` (the application's AUD tag), and `APP_URL`. Re-run **deploy**. Until Access is configured, the API refuses every request (fail closed).
+6. Run **Actions → fetch → Run workflow** once. After that it runs every 2 hours.
+7. **Telegram digest (optional)**: create a bot with @BotFather, send it a message, get your chat id, add secrets `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`, and re-run **deploy**. Test from *Pengaturan → Kirim digest sekarang*.
+
+<details><summary>Deploy from your machine instead</summary>
+
+```bash
+cd web && npx wrangler login
+npx wrangler d1 create reconfeed        # put the id in wrangler.jsonc
+npm run db:remote && npx wrangler d1 execute reconfeed --remote --file ../db/seed.sql
+npm run deploy
+```
+</details>
 
 ### Monthly cost
 
@@ -124,6 +139,7 @@ npm run build && npm run dev:api            # http://localhost:8787
 | Cloudflare Workers + static assets | Free (100k req/day) | $0 |
 | Cloudflare D1 | Free (5M reads/day, 100k writes/day, 5 GB) | $0 |
 | Cloudflare Access | Free (≤ 50 users) | $0 |
+| GitHub Actions (private repo) | 2,000 free min/month; fetch uses ≈ 300–700 | $0 |
 | Custom domain (optional) | — | ~$10/year |
 
 ## Roadmap
