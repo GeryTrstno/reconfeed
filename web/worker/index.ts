@@ -2,13 +2,23 @@ import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import { accessAuth } from "./auth";
 import { sendDigest } from "./digest";
+import { checkSources, dispatchFetch } from "./ops";
 import type { Env } from "./env";
 import { buildItemsQuery, CATEGORIES, ISO_NOW, type ItemQuery } from "./query";
+
+const DIGEST_CRON = "0 0 * * *";
 
 const app = new Hono<{ Bindings: Env }>().basePath("/api");
 
 app.use("*", secureHeaders());
 app.use("*", accessAuth);
+// Defense in depth against cross-site writes (pentest F7): state-changing requests must carry a custom
+// header, which a cross-site form or simple request cannot set without a CORS preflight we never allow.
+app.use("*", async (c, next) => {
+  if (!["GET", "HEAD", "OPTIONS"].includes(c.req.method) && c.req.header("X-ReconFeed") !== "1")
+    return c.json({ error: "missing X-ReconFeed header" }, 403);
+  return next();
+});
 app.use("*", async (c, next) => {
   await next();
   c.header("Cache-Control", "no-store");
@@ -181,7 +191,19 @@ app.delete("/watchlist/:id", async (c) => {
   return c.json({ ok: true });
 });
 
-app.post("/digest/test", async (c) => c.json(await sendDigest(c.env)));
+// Manual digest trigger, limited to once a minute so it cannot be used to spam the chat (pentest F5).
+app.post("/digest/test", async (c) => {
+  const db = c.env.DB;
+  const claimed = await db
+    .prepare(
+      `INSERT INTO alert_state (key, value, updated_at) VALUES ('digest_test', '', ${ISO_NOW})
+       ON CONFLICT(key) DO UPDATE SET updated_at = excluded.updated_at
+       WHERE alert_state.updated_at < strftime('%Y-%m-%dT%H:%M:%SZ','now','-60 seconds')`,
+    )
+    .run();
+  if (!claimed.meta.changes) return c.json({ sent: false, reason: "dibatasi 1x per menit, coba lagi sebentar" });
+  return c.json(await sendDigest(c.env));
+});
 
 app.notFound((c) => c.json({ error: "not found" }, 404));
 app.onError((err, c) => {
@@ -191,9 +213,17 @@ app.onError((err, c) => {
 
 export default {
   fetch: app.fetch,
-  // Daily digest via Cron Trigger (see wrangler.jsonc). Light work: one query + one Telegram call.
-  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(sendDigest(env).then((r) => console.log("digest", JSON.stringify(r))));
+  // Cron Triggers (wrangler.jsonc): the daily digest, and every 2 hours the fetch dispatch + source health check.
+  async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    if (event.cron === DIGEST_CRON) {
+      ctx.waitUntil(sendDigest(env).then((r) => console.log("digest", JSON.stringify(r))));
+      return;
+    }
+    ctx.waitUntil(
+      Promise.allSettled([dispatchFetch(env), checkSources(env)]).then(([d, h]) =>
+        console.log("ops", JSON.stringify({ dispatch: d, health: h })),
+      ),
+    );
   },
 } satisfies ExportedHandler<Env>;
 
