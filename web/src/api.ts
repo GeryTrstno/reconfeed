@@ -16,7 +16,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const resp = await fetch(`/api${path}`, {
     ...init,
     credentials: "same-origin",
-    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+    headers: { "content-type": "application/json", "X-ReconFeed": "1", ...(init?.headers ?? {}) },
   });
   if (resp.status === 401 || resp.redirected) {
     // Cloudflare Access session expired: reload to go through the login flow again.

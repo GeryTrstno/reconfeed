@@ -129,7 +129,9 @@ def main(argv: list[str] | None = None) -> int:
             with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as fh:
                 fh.write("| source | result |\n|---|---|\n")
                 fh.writelines(f"| {k} | {v} |\n" for k, v in report.items())
-        if all(v.startswith("ERROR") for k, v in report.items() if k != "upserted"):
+        # Fail the workflow run (GitHub then notifies the owner) when any source errored outright. The other
+        # sources were still upserted. "partial" (e.g. one RSS feed down) does not fail the run.
+        if any(v.startswith("ERROR") for k, v in report.items() if k != "upserted"):
             return 1
     return 0
 

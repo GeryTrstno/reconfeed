@@ -71,11 +71,18 @@ export async function sendDigest(env: Env): Promise<{ sent: boolean; reason?: st
        AND strftime('%Y-%m-%dT%H:%M:%SZ','now','+7 days') ORDER BY event_start LIMIT 6`),
   ]);
   const text = formatDigest(crit.results, watch.results, news.results, events.results, env.APP_URL);
+  const sent = await sendTelegram(env, text);
+  if (!sent.sent) return sent;
+  return { sent: true, counts: [crit.results.length, watch.results.length, news.results.length, events.results.length] };
+}
+
+/** Send one HTML message to the owner's Telegram chat. No-op until the bot secrets are configured. */
+export async function sendTelegram(env: Env, text: string): Promise<{ sent: boolean; reason?: string }> {
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return { sent: false, reason: "telegram not configured" };
   const resp = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text, parse_mode: "HTML", link_preview_options: { is_disabled: true } }),
   });
-  if (!resp.ok) return { sent: false, reason: `telegram ${resp.status}` };
-  return { sent: true, counts: [crit.results.length, watch.results.length, news.results.length, events.results.length] };
+  return resp.ok ? { sent: true } : { sent: false, reason: `telegram ${resp.status}` };
 }

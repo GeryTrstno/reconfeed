@@ -62,6 +62,13 @@ CREATE TABLE IF NOT EXISTS fetch_state (
   last_modified TEXT
 );
 
+-- Small key/value store for the Worker's ops jobs (e.g. last source-health alert sent).
+CREATE TABLE IF NOT EXISTS alert_state (
+  key        TEXT PRIMARY KEY,
+  value      TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 -- Priority is computed at query time so watchlist edits apply instantly.
 DROP VIEW IF EXISTS v_items;
 CREATE VIEW v_items AS
