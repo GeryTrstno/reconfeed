@@ -1,4 +1,4 @@
-import { Bookmark, BookmarkCheck, Briefcase, Bug, CalendarDays, Check, ExternalLink, Flag, Newspaper, ShieldAlert, TrendingUp, Undo2 } from "lucide-react";
+import { Bookmark, BookmarkCheck, Briefcase, Bug, CalendarDays, Check, ExternalLink, Flag, Newspaper, PanelRightOpen, ShieldAlert, TrendingUp, Undo2 } from "lucide-react";
 import { bountyLabel, cvssClass, relTime, safeHref, sourceLabel, wib } from "../format";
 import type { Item } from "../types";
 
@@ -8,20 +8,30 @@ interface Props {
   onToggleRead: (item: Item) => void;
   onToggleBookmark: (item: Item) => void;
   onTag: (tag: string) => void;
+  onDetail: (item: Item) => void;
+  /** Keyboard cursor is on this card (j/k). */
+  selected?: boolean;
+  /** Arrived since the previous visit. */
+  isNew?: boolean;
 }
 
 const ICON = { cve: ShieldAlert, news: Newspaper, event: Flag, biz: TrendingUp, bounty: Bug, job: Briefcase } as const;
-const HIDDEN_TAGS = new Set(["critical", "kev", "exploit-available", "new-program", "scope-update", "scope-added"]);
+const HIDDEN_TAGS = new Set(["critical", "kev", "exploit-available", "new-program", "scope-update", "scope-added", "metasploit", "nuclei-template"]);
 const badge = "rounded-md px-1.5 py-0.5";
 
-export function ItemCard({ item, onOpen, onToggleRead, onToggleBookmark, onTag }: Props) {
+export function ItemCard({ item, onOpen, onToggleRead, onToggleBookmark, onTag, onDetail, selected, isNew }: Props) {
   const Icon = ICON[item.category] ?? Newspaper;
   const read = !!item.read_at;
   const time = item.category === "event" ? null : item.published_at ?? item.fetched_at;
 
   return (
     <article
-      className={`group relative rounded-xl border p-4 transition ${
+      data-item-id={item.id}
+      onClick={(e) => {
+        // A click on the card body (not on a link or button) opens the detail panel.
+        if (!(e.target as HTMLElement).closest("a, button")) onDetail(item);
+      }}
+      className={`group relative cursor-pointer rounded-xl border p-4 transition ${selected ? "ring-2 ring-cyan-400/70" : ""} ${
         item.is_critical
           ? "border-red-500/40 bg-red-950/20"
           : item.watch_hits.length
@@ -35,6 +45,7 @@ export function ItemCard({ item, onOpen, onToggleRead, onToggleBookmark, onTag }
         {time && <time dateTime={time} title={wib(time)}>· {relTime(time)}</time>}
         {item.lang === "id" && <span className="rounded bg-slate-800 px-1.5 py-px">ID</span>}
         {!read && <span className="size-1.5 rounded-full bg-cyan-400" aria-label="belum dibaca" />}
+        {isNew && <span className="rounded bg-cyan-500/20 px-1.5 py-px text-[10px] font-semibold tracking-wide text-cyan-200">BARU</span>}
       </header>
 
       <h3 className="text-[15px] leading-snug font-semibold text-slate-100">
@@ -82,6 +93,12 @@ export function ItemCard({ item, onOpen, onToggleRead, onToggleBookmark, onTag }
         {item.has_exploit && (
           <span className="rounded-md bg-fuchsia-500/20 px-1.5 py-0.5 font-medium text-fuchsia-300">Exploit publik</span>
         )}
+        {item.tags.includes("metasploit") && (
+          <span className="rounded-md bg-fuchsia-500/10 px-1.5 py-0.5 text-fuchsia-300" title="Ada modul Metasploit">Metasploit</span>
+        )}
+        {item.tags.includes("nuclei-template") && (
+          <span className="rounded-md bg-sky-500/15 px-1.5 py-0.5 text-sky-300" title="Ada template deteksi nuclei">nuclei</span>
+        )}
         {item.epss != null && item.epss >= 0.01 && (
           <span className="rounded-md bg-slate-800 px-1.5 py-0.5 text-slate-300" title="Probabilitas dieksploitasi 30 hari (EPSS)">
             EPSS {(item.epss * 100).toFixed(item.epss < 0.1 ? 1 : 0)}%
@@ -118,6 +135,14 @@ export function ItemCard({ item, onOpen, onToggleRead, onToggleBookmark, onTag }
             </button>
           ))}
         <div className="ml-auto flex items-center gap-1">
+          <button
+            onClick={() => onDetail(item)}
+            className="rounded-md p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+            aria-label="Lihat detail"
+            title="Lihat detail (Enter)"
+          >
+            <PanelRightOpen className="size-4" />
+          </button>
           <button
             onClick={() => onToggleRead(item)}
             className="rounded-md p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"

@@ -1,14 +1,20 @@
-import { CheckCheck, Loader2, RefreshCw, Search, Settings, ShieldAlert, SlidersHorizontal, X } from "lucide-react";
+import { CheckCheck, Keyboard, Loader2, RefreshCw, Search, Settings, ShieldAlert, SlidersHorizontal, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, SetupRequired, type SetupInfo } from "./api";
+import { DetailSheet } from "./components/DetailSheet";
 import { FilterSheet } from "./components/FilterSheet";
+import { KeyboardHelp } from "./components/KeyboardHelp";
 import { ItemCard } from "./components/ItemCard";
 import { SettingsSheet } from "./components/SettingsSheet";
 import { RightRail } from "./components/RightRail";
 import { SetupScreen } from "./components/SetupScreen";
 import { NAV, Sidebar } from "./components/Sidebar";
 import { activeFilters, clearedFilters, parseFilters, serializeFilters } from "./filters";
-import { sourceLabel } from "./format";
+import { safeHref, sourceLabel } from "./format";
+import { keyAction, moveCursor } from "./keys";
+import { onNeedRefresh, updateSW } from "./pwa";
+import { isNewSince } from "./visit";
+import { previousVisit } from "./visitStore";
 import type { Facets, Filters, Highlights, Item, Stats } from "./types";
 
 const TABS = NAV;
@@ -49,6 +55,12 @@ export default function App() {
   const [qInput, setQInput] = useState(f.q);
   const [setup, setSetup] = useState<SetupInfo | null>(null);
   const reqId = useRef(0);
+  const [detail, setDetail] = useState<Item | null>(null);
+  const [cursor, setCursor] = useState(-1);
+  const [help, setHelp] = useState(false);
+  const [updateReady, setUpdateReady] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => onNeedRefresh(() => setUpdateReady(true)), []);
 
   const update = (patch: Partial<Filters>) => setF((prev) => ({ ...prev, ...patch }));
 
@@ -60,6 +72,7 @@ export default function App() {
       const res = await api.items(filters, offset);
       if (id !== reqId.current) return;
       setItems((prev) => (offset ? [...prev, ...res.items] : res.items));
+      if (!offset) setCursor(-1);
       setNext(res.next_offset);
     } catch (e) {
       if (e instanceof SetupRequired) setSetup(e.info);
@@ -99,7 +112,10 @@ export default function App() {
     return () => clearTimeout(t);
   }, [qInput]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const patchItem = (id: string, patch: Partial<Item>) => setItems((xs) => xs.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+  const patchItem = (id: string, patch: Partial<Item>) => {
+    setItems((xs) => xs.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+    setDetail((d) => (d && d.id === id ? { ...d, ...patch } : d));
+  };
 
   const markRead = (item: Item, on: boolean) => {
     patchItem(item.id, { read_at: on ? new Date().toISOString() : null });
@@ -128,6 +144,70 @@ export default function App() {
     setItems((xs) => xs.map((x) => ({ ...x, read_at: x.read_at ?? new Date().toISOString() })));
     loadStats();
   };
+  const openDetail = (item: Item) => {
+    setDetail(item);
+    setCursor(items.findIndex((x) => x.id === item.id));
+    if (!item.read_at) markRead(item, true);
+  };
+  const searchFor = (q: string) => {
+    setDetail(null);
+    setQInput(q);
+    update({ q, tab: "all" });
+  };
+
+  // Keyboard shortcuts (see components/KeyboardHelp.tsx). Disabled while typing or while a panel is open.
+  const kb = useRef({ items, cursor, overlay: false, openDetail, markRead, toggleBookmark, refresh });
+  kb.current = { items, cursor, overlay: !!detail || filterOpen || settings || help, openDetail, markRead, toggleBookmark, refresh };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const s = kb.current;
+      if (s.overlay) return;
+      const action = keyAction(e);
+      if (!action) return;
+      const item = s.items[s.cursor];
+      e.preventDefault();
+      switch (action) {
+        case "next":
+        case "prev": {
+          const i = moveCursor(s.cursor, action, s.items.length);
+          setCursor(i);
+          const id = s.items[i]?.id;
+          if (id) document.querySelector(`[data-item-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+          break;
+        }
+        case "detail":
+          if (item) s.openDetail(item);
+          break;
+        case "visit": {
+          const href = item && safeHref(item.url);
+          if (href) {
+            window.open(href, "_blank", "noopener,noreferrer");
+            if (!item.read_at) s.markRead(item, true);
+          }
+          break;
+        }
+        case "read":
+          if (item) s.markRead(item, !item.read_at);
+          break;
+        case "bookmark":
+          if (item) s.toggleBookmark(item);
+          break;
+        case "search":
+          searchRef.current?.focus();
+          break;
+        case "refresh":
+          s.refresh();
+          break;
+        case "help":
+          setHelp(true);
+          break;
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const newCount = items.filter((x) => isNewSince(x.fetched_at, previousVisit)).length;
   const title = TABS.find((t) => t.key === f.tab)?.label ?? "Semua";
   const chips = activeFilters(f, sourceLabel);
   const countLabel = `${items.length}${next != null ? "+" : ""}`;
@@ -164,6 +244,7 @@ export default function App() {
     <label className="relative block flex-1">
       <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-500" />
       <input
+        ref={searchRef}
         value={qInput}
         onChange={(e) => setQInput(e.target.value)}
         type="search"
@@ -283,8 +364,11 @@ export default function App() {
             <button onClick={markAllRead} className={iconBtn} title="Tandai semua sudah dibaca" aria-label="Tandai semua sudah dibaca">
               <CheckCheck className="size-4.5" />
             </button>
-            <button onClick={refresh} className={iconBtn} title="Muat ulang" aria-label="Muat ulang">
+            <button onClick={refresh} className={iconBtn} title="Muat ulang (r)" aria-label="Muat ulang">
               <RefreshCw className={`size-4.5 ${loading ? "animate-spin" : ""}`} />
+            </button>
+            <button onClick={() => setHelp(true)} className={iconBtn} title="Shortcut keyboard (?)" aria-label="Shortcut keyboard">
+              <Keyboard className="size-4.5" />
             </button>
           </div>
         </header>
@@ -294,7 +378,10 @@ export default function App() {
           {/* Desktop page title */}
           <div className="hidden items-end gap-3 pt-6 pb-1 lg:flex">
             <h2 className="text-xl font-semibold text-slate-100">{title}</h2>
-            <p className="pb-0.5 text-sm text-slate-500">{countLabel} item</p>
+            <p className="pb-0.5 text-sm text-slate-500">
+              {countLabel} item
+              {newCount > 0 && <span className="ml-2 text-cyan-300">· {newCount} baru sejak kunjungan terakhir</span>}
+            </p>
           </div>
           {chips.length > 0 && <div className="hidden flex-wrap items-center gap-1.5 pt-2 lg:flex">{chipRow}</div>}
 
@@ -316,7 +403,7 @@ export default function App() {
 
           <main className="mt-3 space-y-3 lg:mt-4">
             {error && <p className="rounded-lg border border-red-500/40 bg-red-950/30 p-3 text-sm text-red-300">{error}</p>}
-            {items.map((it) => (
+            {items.map((it, i) => (
               <ItemCard
                 key={it.id}
                 item={it}
@@ -324,6 +411,9 @@ export default function App() {
                 onToggleRead={(x) => markRead(x, !x.read_at)}
                 onToggleBookmark={toggleBookmark}
                 onTag={addTag}
+                onDetail={openDetail}
+                selected={i === cursor}
+                isNew={isNewSince(it.fetched_at, previousVisit)}
               />
             ))}
             {!loading && !items.length && !error && (
@@ -355,6 +445,19 @@ export default function App() {
       </div>
 
       <FilterSheet open={filterOpen} onClose={() => setFilterOpen(false)} f={f} update={update} facets={facets} tags={tags} count={countLabel} />
+      <DetailSheet item={detail} onClose={() => setDetail(null)} onToggleBookmark={toggleBookmark} onSearch={searchFor} />
+      <KeyboardHelp open={help} onClose={() => setHelp(false)} />
+      {updateReady && (
+        <div role="status" className="fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-md items-center gap-3 rounded-xl border border-cyan-500/40 bg-[#0d1526] px-4 py-3 shadow-xl">
+          <p className="flex-1 text-sm text-slate-200">Versi baru ReconFeed tersedia.</p>
+          <button onClick={() => setUpdateReady(false)} className="text-sm text-slate-400 hover:text-slate-200">
+            Nanti
+          </button>
+          <button onClick={() => updateSW(true)} className="rounded-lg bg-cyan-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-cyan-500">
+            Muat ulang
+          </button>
+        </div>
+      )}
       <SettingsSheet open={settings} onClose={() => setSettings(false)} stats={stats} onChanged={() => load(f)} />
     </div>
   );
