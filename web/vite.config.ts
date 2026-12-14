@@ -3,11 +3,17 @@ import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
+// VITE_DEMO=1: public read-only demo for GitHub Pages (static snapshot, no service worker, sub-path base).
+const demo = process.env.VITE_DEMO === "1";
+
 export default defineConfig({
+  base: demo ? (process.env.DEMO_BASE ?? "/reconfeed/") : "/",
+  build: { outDir: demo ? "dist-demo" : "dist" },
   plugins: [
     react(),
     tailwindcss(),
     VitePWA({
+      disable: demo,
       registerType: "prompt",
       includeAssets: ["favicon.svg", "apple-touch-icon.png"],
       manifest: {

@@ -79,3 +79,33 @@ def test_epss_refresh_writes_only_changes():
     got = {r["id"]: r["epss"] for r in s.execute("SELECT id, epss FROM items")}
     assert got == {"cve:CVE-2026-0001": 0.42, "cve:CVE-2026-0002": 0.50, "cve:CVE-2026-0003": 0.07}
 
+
+def test_demo_snapshot_strips_personal_state(tmp_path):
+    from reconfeed import demo
+    from reconfeed.models import iso, utcnow
+
+    now = iso(utcnow())
+    items = [
+        Item(id="cve:CVE-2026-1", category="cve", source="nvd", title="Critical RCE", summary="x" * 900, cvss=9.8,
+             published_at=now),
+        Item(id="news:n", category="news", source="rss", title="Breach", summary="paywalled text", published_at=now),
+        Item(id="job:j", category="job", source="remoteok", title="Pentester", summary="job text", published_at=now),
+        Item(id="news:old", category="news", source="rss", title="Old", published_at="2020-01-01T00:00:00Z"),
+    ]
+    s = store_with(items, [("Secret-Client", 90)])
+    s.execute("INSERT INTO item_state (item_id, read_at, bookmarked_at) VALUES ('news:n', ?, ?)", [now, now])
+    s.save_state("nvd", run=now, success=now, status="ok", count=1, state={"cursor": "x"})
+
+    out = tmp_path / "demo.json"
+    demo.export(s, [{"term": "Fortinet", "kind": "vendor", "weight": 40}], utcnow(), out)
+    snap = json.loads(out.read_text())
+    by_id = {i["id"]: i for i in snap["items"]}
+    assert set(by_id) == {"cve:CVE-2026-1", "news:n", "job:j"}  # old news is outside the window
+    assert len(by_id["cve:CVE-2026-1"]["summary"]) == 500 and by_id["news:n"]["summary"] is None
+    assert by_id["job:j"]["summary"] is None
+    assert by_id["cve:CVE-2026-1"]["in_kev"] is False and by_id["cve:CVE-2026-1"]["tags"] == []
+    assert snap["watchlist"] == [{"id": 1, "term": "Fortinet", "kind": "vendor", "weight": 40}]
+    text = out.read_text()
+    for private in ("Secret-Client", "read_at", "bookmarked_at", "watch_hits", '"state"', "cursor"):
+        assert private not in text
+    assert snap["sources"][0]["source"] == "nvd"

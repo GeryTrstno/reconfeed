@@ -3,6 +3,7 @@
   reconfeed init-db  [--db local.db]                 create schema + seed watchlist (SQLite)
   reconfeed run      [--db local.db] [--only nvd,rss] fetch all enabled sources and upsert
   reconfeed seed     [--db local.db]                 seed watchlist only (works on D1 too)
+  reconfeed export-demo --out demo.json [--db local.db] snapshot for the public read-only demo
 
 Without --db, the Cloudflare D1 backend is used (CF_ACCOUNT_ID, CF_D1_DATABASE_ID, CF_API_TOKEN).
 """
@@ -17,7 +18,7 @@ from pathlib import Path
 
 import yaml
 
-from . import watch
+from . import demo, watch
 from .http import PoliteClient
 from .models import Item, iso, merge_items, parse_iso, utcnow
 from .sources import Context, registry
@@ -147,9 +148,10 @@ def refresh_epss(store: Store, client: PoliteClient, settings: dict, now) -> str
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="reconfeed")
-    ap.add_argument("command", choices=["init-db", "run", "seed"])
+    ap.add_argument("command", choices=["init-db", "run", "seed", "export-demo"])
     ap.add_argument("--db", help="local SQLite path (default: Cloudflare D1 from env)")
     ap.add_argument("--only", help="comma-separated source names")
+    ap.add_argument("--out", help="export-demo: output JSON path", default="demo.json")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
@@ -162,6 +164,9 @@ def main(argv: list[str] | None = None) -> int:
         print("schema ready")
     elif args.command == "seed":
         store.seed_watchlist(config.get("watchlist", []))
+    elif args.command == "export-demo":
+        snap = demo.export(store, config.get("watchlist", []), utcnow(), Path(args.out))
+        print(f"demo snapshot: {len(snap['items'])} items -> {args.out}")
     else:
         report = run(store, config, set(args.only.split(",")) if args.only else None)
         for k, v in report.items():

@@ -8,6 +8,8 @@
 
 Runs entirely on free tiers: **GitHub Actions + Cloudflare Workers + D1 + Access. Cost: $0/month.**
 
+**[Try the read-only demo →](https://gerytrstno.github.io/reconfeed/)** (daily snapshot, no login)
+
 [![ci](https://github.com/GeryTrstno/reconfeed/actions/workflows/ci.yml/badge.svg)](https://github.com/GeryTrstno/reconfeed/actions/workflows/ci.yml)
 [![fetch](https://github.com/GeryTrstno/reconfeed/actions/workflows/fetch.yml/badge.svg)](https://github.com/GeryTrstno/reconfeed/actions/workflows/fetch.yml)
 [![security](https://github.com/GeryTrstno/reconfeed/actions/workflows/security.yml/badge.svg)](https://github.com/GeryTrstno/reconfeed/actions/workflows/security.yml)
@@ -29,7 +31,7 @@ As an offensive security engineer (web, mobile, and infra VAPT), I need to know 
 - **Weaponization signals**: CVEs with a Metasploit module (exploit or auxiliary) or a ProjectDiscovery nuclei template are flagged, so "is there a ready-made exploit / detection check?" is answered at a glance when scoping an engagement.
 - **CVE detail panel**: CVSS + vector, EPSS, KEV due date and required action, Metasploit modules and nuclei templates with direct links, affected products, CWE, references, and quick links to NVD, CVE.org, Exploit-DB and GitHub PoC search.
 - **Risk-based highlighting**: an item counts as *critical* if CVSS ≥ 9 or it is in KEV. Priority also weighs public exploits, EPSS, and watchlist matches.
-- **Watchlist**: vendors, products, and keywords (e.g. `Fortinet`, `Android`, `Laravel`). Priority is computed at query time, so edits apply instantly to old items too.
+- **Watchlist**: vendors, products, and keywords (e.g. `Fortinet`, `Android`, `Laravel`), matched as whole words (`Go` does not hit `Google`). A new term is matched against every stored item right away, so old items are re-ranked instantly.
 - **Security & tech news**: BleepingComputer, The Hacker News, Krebs, SecurityWeek, Dark Reading, PortSwigger Research, Project Zero, and Indonesian media (detikInet). Full list in [Data sources](#data-sources).
 - **CTF events**: upcoming events from CTFtime, with WIB times, format, duration, and weight.
 - **Bug bounty**: new public programs and in-scope changes (added/removed targets) on HackerOne, Bugcrowd, Intigriti, and YesWeHack, plus bug bounty write-ups.
@@ -54,7 +56,7 @@ Every item comes from an official API, a published data file, or a site's own RS
 | **CISA KEV** | `cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json` | CVEs exploited in the wild, ransomware use, remediation due date | None | Every 2 h (new entries since the last run) |
 | **GitHub Security Advisories** | `api.github.com/advisories?type=reviewed` | Reviewed advisories for npm, PyPI, Composer, Maven, Go, …; package names, CVSS, EPSS | `GITHUB_TOKEN` (provided by Actions) | Every 2 h, by `updated` date |
 | **Exploit-DB** (OffSec) | `gitlab.com/exploit-database/exploitdb/-/raw/main/files_exploits.csv` | Public exploits mapped to CVEs → "Exploit publik" badge; new exploits as items | None (official GitLab mirror, ETag-cached) | Every 2 h (304 Not Modified when unchanged) |
-| **FIRST EPSS** | `api.first.org/data/v1/epss` | Probability a CVE is exploited in the next 30 days | None | With every NVD batch |
+| **FIRST EPSS** | `api.first.org/data/v1/epss` | Probability a CVE is exploited in the next 30 days | None | With every NVD batch; stored CVEs (last 30 days + KEV) re-scored daily |
 | **CTFtime** | `ctftime.org/api/v1/events/` | Upcoming CTFs (next 45 days): dates, format, weight, onsite/online, organizers | None | Every 2 h |
 | **RSS: security news** | BleepingComputer `bleepingcomputer.com/feed/` · The Hacker News `feeds.feedburner.com/TheHackersNews` · Krebs on Security `krebsonsecurity.com/feed/` · SecurityWeek `securityweek.com/feed/` · Dark Reading `darkreading.com/rss.xml` | Security news | None | Every 2 h (conditional GET) |
 | **RSS: research** | PortSwigger Research `portswigger.net/research/rss` · Google Project Zero `googleprojectzero.blogspot.com/feeds/posts/default` | Web/mobile/exploitation research | None | Every 2 h |
@@ -101,7 +103,10 @@ flowchart LR
 | Heavy fetching in **GitHub Actions**, not in the Worker | Parsing NVD JSON and a 10 MB Exploit-DB CSV would blow the Workers Free 10 ms CPU limit. Actions is free for public repos and has a proper Python runtime. |
 | Fetch started by the **Worker's cron**, not GitHub's `schedule` | GitHub's scheduled trigger is best effort: in practice it ran 3 of ~23 expected 2-hourly runs over two days. Cloudflare Cron Triggers are reliable, so the Worker calls `workflow_dispatch` every 2 h and checks source health in the same tick. A 6-hourly GitHub schedule stays as fallback. |
 | **D1** (SQLite) | Free tier (5M rows read and 100k rows written per day, 5 GB) is far above what this needs. FTS5 gives search for free, and the same `schema.sql` runs locally in tests. |
-| Priority as a **SQL view** | Watchlist changes re-rank everything instantly without re-ingesting. |
+| Priority as a **SQL view** over a **materialized watchlist index** | Matches live in `item_watch` (computed at ingest, and by the Worker when a term is added), so the view joins an index instead of scanning every term with `LIKE` per row. Watchlist edits still re-rank old items instantly. |
+| **Expression indexes** on `coalesce(published_at, fetched_at)` | Every list is sorted and windowed by that expression; indexing it turns full scans + sorts into index range scans. |
+| **Edge cache** for aggregate endpoints | Tag cloud, source facets, and highlights scan many rows but only change when a fetch lands, so the Worker caches them for 5–10 minutes (Cache API), behind Access. |
+| Public demo as a **static snapshot** on GitHub Pages | Recruiters can click around without an Access login, and there is no second API to secure: the same UI reads a daily JSON export with no personal state (no read/bookmark marks, default watchlist only, news summaries dropped). |
 | **Cloudflare Access** in front, plus **JWT verification in the API** | Zero auth code to maintain, MFA-capable login, and defense in depth: the API rejects requests without a valid Access JWT (issuer + audience checked against Access JWKS), so a direct `*.workers.dev` hit or a misrouted path cannot bypass auth. |
 | Official APIs/RSS only | Identifying User-Agent, `robots.txt` honored for feeds, per-host throttling, retry with backoff on 429/5xx, conditional GET (ETag / Last-Modified). Exploit-DB comes from its official GitLab CSV, not from scraping the site. |
 
@@ -113,6 +118,7 @@ flowchart LR
 - **Secrets**: Cloudflare token (D1 edit scope only), NVD key, and Telegram token live in GitHub Secrets / Worker secrets, never in the repo.
 - **CSRF**: state-changing routes require a custom `X-ReconFeed` header on top of Access's SameSite cookie, so cross-site requests can't write without a CORS preflight the API never grants.
 - **Supply chain & CI**: least-privilege `permissions`, every action pinned to a commit SHA, `persist-credentials: false`, Dependabot for pip/npm/actions, CodeQL (`security-extended`), gitleaks over the full history, and OpenSSF Scorecard. The `workflow_dispatch` input goes through an env var and is regex-validated, never interpolated into the shell. The Worker's dispatch token is a fine-grained PAT limited to this repo and *Actions: write*.
+- **Public demo**: a static site with no API, built from a snapshot that excludes personal state (read/bookmark marks, user-added watchlist terms, fetcher cursors). The edge cache only stores aggregate responses, and only after Access has authenticated the request.
 - **Headers**: strict CSP, `frame-ancestors 'none'`, HSTS and nosniff on the PWA (`web/public/_headers`); `hono/secure-headers`, `default-src 'none'` and `Cache-Control: no-store` on the API.
 - **Assessment**: findings, fixes and what was not covered are in [docs/security-assessment.md](docs/security-assessment.md). Report issues via [SECURITY.md](SECURITY.md).
 
@@ -130,7 +136,7 @@ flowchart LR
 ├── web/                     # Vite + React 19 + Tailwind 4 PWA, Hono API on Workers
 │   ├── worker/              # API, Access JWT auth, digest, SQL builders
 │   └── src/                 # UI
-└── .github/workflows/       # ci.yml, fetch.yml (cron), deploy.yml
+└── .github/workflows/       # ci, fetch (dispatched by the Worker), deploy, demo (GitHub Pages), security, scorecard
 ```
 
 ## Run locally
@@ -168,6 +174,7 @@ Everything deploys from GitHub Actions; no local tooling needed. The live instan
 7. Run **Actions → fetch → Run workflow** once.
 8. **Reliable 2-hourly fetch (recommended)**: create a fine-grained personal access token (GitHub → *Settings → Developer settings → Fine-grained tokens*) with access to **only this repository** and the permission **Actions: Read and write**. Add it as the secret `GH_DISPATCH_TOKEN` and re-run **deploy**. The Worker then starts the fetch workflow every 2 hours. Without it, only GitHub's best-effort 6-hourly schedule runs.
 9. **Telegram digest and alerts (optional)**: create a bot with @BotFather, send it a message, get your chat id, add secrets `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`, and re-run **deploy**. Test from *Pengaturan → Kirim digest sekarang*. The same chat also gets an alert when a source has not succeeded for 6 hours (`STALE_HOURS`) or fetching stops, and a note when it recovers.
+10. **Public demo (optional)**: *Settings → Pages → Source: GitHub Actions*, then run **Actions → demo** once. It republishes a snapshot daily at `https://<user>.github.io/<repo>/`.
 
 <details><summary>Deploy from your machine instead</summary>
 
@@ -195,6 +202,7 @@ npm run deploy
 - [x] MVP: CVE + news + CTF, watchlist, search, bookmarks, PWA, Telegram digest
 - [x] Phase 2: business & finance feed, bug bounty program launches and scope changes, security job postings
 - [x] Advanced filters (severity, CVSS, EPSS, KEV, exploit, source, tags, date range)
+- [x] Sprint 2: D1 performance (expression indexes, materialized whole-word watchlist, edge cache), daily EPSS refresh, public read-only demo
 - [x] Sprint 3: vendor PSIRT feeds, Metasploit/nuclei signals, CVE detail panel, keyboard shortcuts, PWA update prompt
 - [ ] Indonesian IT events (BSSN has no public feed yet; community calendars)
 - [x] Reliability & supply-chain hardening: Worker-dispatched fetch, source health alerts, pinned actions, CodeQL, gitleaks, Scorecard
