@@ -74,6 +74,20 @@ class Store:
             chunk = ids[i:i + D1_MAX_PARAMS]
             self.execute(f"UPDATE items SET has_exploit = 1 WHERE id IN ({','.join('?' * len(chunk))})", chunk)
 
+    def flag_signal(self, cve_ids: Iterable[str], tag: str, exploit: bool = False) -> None:
+        """Add `tag` (and optionally the exploit flag) to CVEs already stored in earlier runs."""
+        ids = [f"cve:{c}" for c in sorted(set(cve_ids))]
+        per = D1_MAX_PARAMS - 1
+        set_exploit = ", has_exploit = 1" if exploit else ""
+        for i in range(0, len(ids), per):
+            chunk = ids[i:i + per]
+            self.execute(
+                f"""UPDATE items SET tags = (SELECT json_group_array(value) FROM (
+                      SELECT value FROM json_each(items.tags) UNION SELECT ?)){set_exploit}
+                    WHERE id IN ({','.join('?' * len(chunk))})""",
+                [tag, *chunk],
+            )
+
     def get_state(self, source: str) -> dict:
         rows = self.execute("SELECT * FROM fetch_state WHERE source = ?", [source])
         if not rows:

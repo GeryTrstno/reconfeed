@@ -1,0 +1,5 @@
+{
+  "exploit_linux/http/fortios_rce": {"name": "FortiOS SSL VPN RCE", "fullname": "exploit/linux/http/fortios_rce", "rank": 600, "type": "exploit", "references": ["CVE-2026-1111", "URL-https://example.com"]},
+  "auxiliary_scanner/http/old_check": {"name": "Old check", "fullname": "auxiliary/scanner/http/old_check", "rank": 300, "type": "auxiliary", "references": ["cve-2016-0001"]},
+  "post_windows/gather/thing": {"name": "Post module", "fullname": "post/windows/gather/thing", "rank": 300, "type": "post", "references": ["CVE-2026-9999"]}
+}

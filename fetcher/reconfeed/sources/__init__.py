@@ -23,7 +23,7 @@ Fetcher = Callable[[Context], list[Item]]
 
 
 def registry() -> dict[str, Fetcher]:
-    from . import bounty, ctftime, exploitdb, ghsa, jobs, kev, nvd, rss
+    from . import bounty, ctftime, exploitdb, ghsa, jobs, kev, nvd, rss, signals
 
     return {
         "nvd": nvd.fetch,
@@ -34,4 +34,5 @@ def registry() -> dict[str, Fetcher]:
         "ctftime": ctftime.fetch,
         "bounty": bounty.fetch,
         "jobs": jobs.fetch,
+        "signals": signals.fetch,
     }

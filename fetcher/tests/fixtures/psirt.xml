@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<rss version="2.0"><channel><title>FortiGuard PSIRT</title>
+<item><title>Path confusion vulnerability in GUI</title><link>https://fortiguard.fortinet.com/psirt/FG-IR-26-280</link>
+<description><![CDATA[<p><strong>CVSSv3 Score:</strong> 9.8</p><p>Path traversal [CWE-22] in the GUI, see CVE-2026-1111 and cve-2026-2222.</p>]]></description>
+<pubDate>Thu, 10 Dec 2026 00:00:00 -0700</pubDate></item>
+<item><title>Low thing</title><link>https://fortiguard.fortinet.com/psirt/FG-IR-26-281</link>
+<description>No score here.</description><pubDate>Thu, 10 Dec 2026 00:00:00 -0700</pubDate></item>
+</channel></rss>

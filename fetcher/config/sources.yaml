@@ -11,7 +11,7 @@ settings:
   retention_job_days: 60
   cache_dir: .cache
 
-enabled_sources: [nvd, kev, ghsa, exploitdb, rss, ctftime, bounty, jobs]
+enabled_sources: [signals, nvd, kev, ghsa, exploitdb, rss, ctftime, bounty, jobs]
 
 # Bug bounty: new programs + in-scope changes, diffed against the previous run (sources/bounty.py).
 bounty_platforms: [hackerone, bugcrowd, intigriti, yeswehack]
@@ -32,6 +32,11 @@ feeds:
   # --- Research (useful for web/mobile VAPT)
   - {name: portswigger-research, url: "https://portswigger.net/research/rss", category: news, tags: [research, web]}
   - {name: project-zero, url: "https://googleprojectzero.blogspot.com/feeds/posts/default", category: news, tags: [research]}
+  # --- Vendor PSIRT advisories (tab "CVE & Advisory"). `psirt: true` pulls CVSS and CVE ids from the text.
+  - {name: fortinet-psirt, url: "https://filestore.fortinet.com/fortiguard/rss/ir.xml", category: cve, psirt: true, title_prefix: Fortinet, tags: [psirt, fortinet]}
+  - {name: msrc, url: "https://api.msrc.microsoft.com/update-guide/rss", category: cve, psirt: true, tags: [psirt, microsoft]}
+  - {name: cisco-psirt, url: "https://sec.cloudapps.cisco.com/security/center/psirtrss20/CiscoSecurityAdvisory.xml", category: cve, psirt: true, tags: [psirt, cisco]}
+  # BSSN (bssn.go.id) has no public feed: /feed/ answers bots with an access-denied page.
   # --- Indonesian tech media
   - {name: detikinet, url: "https://inet.detik.com/rss", category: news, lang: id, tags: [indonesia]}
   # Kompas Tekno has no public RSS endpoint (tekno.kompas.com/rss returns 404); kept disabled.
