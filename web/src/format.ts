@@ -34,7 +34,21 @@ export const SOURCE_LABEL: Record<string, string> = {
   bleepingcomputer: "BleepingComputer", thehackernews: "The Hacker News", krebsonsecurity: "Krebs on Security",
   securityweek: "SecurityWeek", darkreading: "Dark Reading", "portswigger-research": "PortSwigger Research",
   "project-zero": "Project Zero", detikinet: "detikInet", "kompas-tekno": "Kompas Tekno",
+  // phase 2: bug bounty, jobs, business
+  hackerone: "HackerOne", bugcrowd: "Bugcrowd", intigriti: "Intigriti", yeswehack: "YesWeHack",
+  infosecwriteups: "InfoSec Write-ups", remoteok: "Remote OK", remotive: "Remotive", "hn-hiring": "HN Who's Hiring",
+  "cnbcindonesia-market": "CNBC Indonesia Market", "cnbcindonesia-news": "CNBC Indonesia", "cnbcindonesia-tech": "CNBC Indonesia Tech",
+  katadata: "Katadata", detikfinance: "detikFinance", techinasia: "Tech in Asia", kontan: "Kontan", bisnis: "Bisnis.com",
 };
+
+/** "Hingga $7,500" / "VDP" for a bug bounty program item. */
+export function bountyLabel(extra: Record<string, any>): string {
+  if (extra.max_bounty) {
+    const sym = extra.currency === "EUR" ? "€" : extra.currency && extra.currency !== "USD" ? `${extra.currency} ` : "$";
+    return `Hingga ${sym}${Number(extra.max_bounty).toLocaleString("en-US")}`;
+  }
+  return extra.bounty ? "Bounty" : "VDP";
+}
 export const sourceLabel = (s: string) => SOURCE_LABEL[s] ?? s;
 
 /** Only return http(s) URLs for use in an href. A feed-supplied `javascript:`/`data:` URL

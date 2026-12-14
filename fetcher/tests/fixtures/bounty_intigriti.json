@@ -1,0 +1,51 @@
+[
+ {
+  "id": "53a05c4a-0fc0-45a0-b158-a7562b313f79",
+  "name": "1Password Bug Bounty Program",
+  "company_handle": "onepassword",
+  "handle": "1passwordbugbountyprogram",
+  "url": "https://www.intigriti.com/programs/onepassword/1passwordbugbountyprogram/detail",
+  "status": "open",
+  "confidentiality_level": "public",
+  "tacRequired": false,
+  "twoFactorRequired": false,
+  "min_bounty": {
+   "value": 50,
+   "currency": "USD"
+  },
+  "max_bounty": {
+   "value": 30000,
+   "currency": "USD"
+  },
+  "targets": {
+   "in_scope": [
+    {
+     "type": "url",
+     "endpoint": "<your-own-1password-account>.1password.com",
+     "description": "##### Your Own 1Password Account\n\n> Asset: <your-own-1passwo",
+     "impact": "Tier 2"
+    },
+    {
+     "type": "url",
+     "endpoint": "https://events.1password.com/api/",
+     "description": "##### 1Password Events API\n\n> Asset: https://events.1passwor",
+     "impact": "Tier 2"
+    },
+    {
+     "type": "other",
+     "endpoint": "<your-own-1password-account> \u2192 Latest Browser Extension",
+     "description": "##### 1Password Browser Extension\n\n> Asset: <your-own-1passw",
+     "impact": "Tier 2"
+    }
+   ],
+   "out_of_scope": [
+    {
+     "type": "url",
+     "endpoint": "https://www.1password.com/",
+     "description": "> 1Password Main Website",
+     "impact": "Out of scope"
+    }
+   ]
+  }
+ }
+]

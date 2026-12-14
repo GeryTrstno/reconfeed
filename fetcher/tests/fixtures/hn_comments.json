@@ -1,0 +1,8 @@
+{"hits": [
+ {"objectID": "46100010", "parent_id": 46100000, "story_id": 46100000, "author": "a", "created_at": "2026-12-01T17:00:00Z",
+  "comment_text": "Example Corp | Application Security Engineer | REMOTE (EU) | Full-time<p>We need someone to run our AppSec program and bug bounty triage."},
+ {"objectID": "46100011", "parent_id": 46100000, "story_id": 46100000, "author": "b", "created_at": "2026-12-01T17:05:00Z",
+  "comment_text": "Bakery Inc | Backend Engineer | Berlin, onsite<p>Go and Postgres."},
+ {"objectID": "46100012", "parent_id": 46100010, "story_id": 46100000, "author": "c", "created_at": "2026-12-01T18:00:00Z",
+  "comment_text": "Is this security role open to Indonesia?"}
+]}

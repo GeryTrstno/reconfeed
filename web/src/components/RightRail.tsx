@@ -1,6 +1,6 @@
-import { ArrowRight, CalendarDays, Flag, ShieldAlert, Star } from "lucide-react";
+import { ArrowRight, Bug, CalendarDays, Flag, ShieldAlert, Star } from "lucide-react";
 import type { ReactNode } from "react";
-import { cvssClass, safeHref, sourceLabel, wib } from "../format";
+import { bountyLabel, cvssClass, relTime, safeHref, sourceLabel, wib } from "../format";
 import type { Filters, Highlights, Item } from "../types";
 
 function Panel({ icon, title, tone, onMore, children }: { icon: ReactNode; title: string; tone: string; onMore?: () => void; children: ReactNode }) {
@@ -94,6 +94,25 @@ export function RightRail({ data, update, onOpen }: { data: Highlights | null; u
           />
         ))}
       </Panel>
+
+      {data.bounty && data.bounty.length > 0 && (
+        <Panel icon={<Bug className="size-4" />} title="Program bounty baru" tone="text-amber-400" onMore={() => update({ tab: "bounty", tags: ["new-program"] })}>
+          {data.bounty.map((it) => (
+            <Row
+              key={it.id}
+              item={it}
+              onOpen={onOpen}
+              meta={
+                <>
+                  <span className="rounded bg-amber-500/15 px-1 text-amber-300">{bountyLabel(it.extra)}</span>
+                  <span>{sourceLabel(it.source)}</span>
+                  <span>{relTime(it.published_at)}</span>
+                </>
+              }
+            />
+          ))}
+        </Panel>
+      )}
 
       <Panel icon={<Star className="size-4" />} title="Watchlist" tone="text-cyan-400" onMore={() => update({ watch: true, sort: "priority" })}>
         {data.watch.length === 0 && <Empty text="Belum ada item yang cocok dengan watchlist." />}

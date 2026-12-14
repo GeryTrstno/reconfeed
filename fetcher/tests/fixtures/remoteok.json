@@ -1,0 +1,12 @@
+[
+ {"last_updated": 1765700000, "legal": "API Terms of Service: Please link back to the URL on Remote OK with a follow link and mention Remote OK as a source."},
+ {"slug": "remote-senior-penetration-tester-acme-1100001", "id": "1100001", "epoch": 1765620000, "date": "2026-12-13T10:00:00+00:00",
+  "company": "Acme Sec", "position": "Senior Penetration Tester", "tags": ["security", "pentest", "web"],
+  "description": "<p>Hands-on web and mobile <b>pentesting</b>.</p>", "location": "Worldwide", "salary_min": 90000, "salary_max": 130000,
+  "url": "https://remoteOK.com/remote-jobs/remote-senior-penetration-tester-acme-1100001", "apply_url": "https://remoteOK.com/l/1100001"},
+ {"slug": "remote-frontend-engineer-foo-1100002", "id": "1100002", "epoch": 1765620000, "date": "2026-12-13T10:00:00+00:00",
+  "company": "Foo", "position": "Frontend Engineer", "tags": ["react"], "description": "React.", "location": "US",
+  "salary_min": 0, "salary_max": 0, "url": "https://remoteOK.com/remote-jobs/1100002"},
+ {"slug": "old", "id": "1000000", "epoch": 1700000000, "date": "2023-11-14T22:13:20+00:00", "company": "Old Co",
+  "position": "Security Engineer", "tags": ["security"], "description": "old", "url": "https://remoteOK.com/remote-jobs/1000000"}
+]

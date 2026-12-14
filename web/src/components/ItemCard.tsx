@@ -1,5 +1,5 @@
-import { Bookmark, BookmarkCheck, CalendarDays, Check, ExternalLink, Flag, Newspaper, ShieldAlert, Undo2 } from "lucide-react";
-import { cvssClass, relTime, safeHref, sourceLabel, wib } from "../format";
+import { Bookmark, BookmarkCheck, Briefcase, Bug, CalendarDays, Check, ExternalLink, Flag, Newspaper, ShieldAlert, TrendingUp, Undo2 } from "lucide-react";
+import { bountyLabel, cvssClass, relTime, safeHref, sourceLabel, wib } from "../format";
 import type { Item } from "../types";
 
 interface Props {
@@ -10,8 +10,9 @@ interface Props {
   onTag: (tag: string) => void;
 }
 
-const ICON = { cve: ShieldAlert, news: Newspaper, event: Flag, biz: Newspaper } as const;
-const HIDDEN_TAGS = new Set(["critical", "kev", "exploit-available"]);
+const ICON = { cve: ShieldAlert, news: Newspaper, event: Flag, biz: TrendingUp, bounty: Bug, job: Briefcase } as const;
+const HIDDEN_TAGS = new Set(["critical", "kev", "exploit-available", "new-program", "scope-update", "scope-added"]);
+const badge = "rounded-md px-1.5 py-0.5";
 
 export function ItemCard({ item, onOpen, onToggleRead, onToggleBookmark, onTag }: Props) {
   const Icon = ICON[item.category] ?? Newspaper;
@@ -64,6 +65,15 @@ export function ItemCard({ item, onOpen, onToggleRead, onToggleBookmark, onTag }
 
       {item.summary && <p className="mt-1.5 line-clamp-3 text-sm text-slate-400">{item.summary}</p>}
 
+      {item.category === "bounty" && Array.isArray(item.extra.added) && item.extra.added.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1" aria-label="Target baru">
+          {item.extra.added.slice(0, 8).map((t: string) => (
+            <code key={t} className="rounded bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[11px] text-emerald-300">+ {t}</code>
+          ))}
+          {item.extra.added_count > 8 && <span className="px-1 text-[11px] text-slate-500">+{item.extra.added_count - 8} lagi</span>}
+        </div>
+      )}
+
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs">
         {item.cvss != null && (
           <span className={`rounded-md px-1.5 py-0.5 font-mono font-semibold ${cvssClass(item.cvss)}`}>CVSS {item.cvss.toFixed(1)}</span>
@@ -76,6 +86,25 @@ export function ItemCard({ item, onOpen, onToggleRead, onToggleBookmark, onTag }
           <span className="rounded-md bg-slate-800 px-1.5 py-0.5 text-slate-300" title="Probabilitas dieksploitasi 30 hari (EPSS)">
             EPSS {(item.epss * 100).toFixed(item.epss < 0.1 ? 1 : 0)}%
           </span>
+        )}
+        {item.category === "bounty" && item.extra.kind && (
+          <>
+            {item.extra.kind === "new" ? (
+              <span className={`${badge} bg-emerald-500/20 font-semibold text-emerald-300`}>Program baru</span>
+            ) : (
+              <span className={`${badge} bg-sky-500/15 font-medium text-sky-300`}>Scope berubah</span>
+            )}
+            <span className={`${badge} ${item.extra.bounty ? "bg-amber-500/15 text-amber-300" : "bg-slate-800 text-slate-300"}`}>
+              {bountyLabel(item.extra)}
+            </span>
+            {item.extra.targets_in_scope > 0 && <span className={`${badge} bg-slate-800 text-slate-300`}>{item.extra.targets_in_scope} target</span>}
+          </>
+        )}
+        {item.category === "job" && (
+          <>
+            {item.extra.salary && <span className={`${badge} bg-emerald-500/15 font-medium text-emerald-300`}>{item.extra.salary}</span>}
+            {item.extra.location && <span className={`${badge} bg-slate-800 text-slate-300`}>{item.extra.location}</span>}
+          </>
         )}
         {item.watch_hits.map((w) => (
           <span key={w} className="rounded-md bg-cyan-500/15 px-1.5 py-0.5 font-medium text-cyan-300">★ {w}</span>

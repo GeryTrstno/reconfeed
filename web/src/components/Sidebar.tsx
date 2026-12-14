@@ -1,4 +1,4 @@
-import { Bookmark, Flag, LayoutGrid, Newspaper, Settings, ShieldAlert, Star, CircleDot, Flame, type LucideIcon } from "lucide-react";
+import { Bookmark, Briefcase, Bug, Flag, SlidersHorizontal, TrendingUp, LayoutGrid, Newspaper, Settings, ShieldAlert, Star, CircleDot, Flame, type LucideIcon } from "lucide-react";
 import { relTime } from "../format";
 import type { Filters, Stats } from "../types";
 
@@ -6,6 +6,9 @@ export const NAV: { key: Filters["tab"]; label: string; icon: LucideIcon }[] = [
   { key: "all", label: "Semua", icon: LayoutGrid },
   { key: "cve", label: "CVE & Advisory", icon: ShieldAlert },
   { key: "news", label: "Berita", icon: Newspaper },
+  { key: "bounty", label: "Bug Bounty", icon: Bug },
+  { key: "job", label: "Lowongan", icon: Briefcase },
+  { key: "biz", label: "Bisnis", icon: TrendingUp },
   { key: "event", label: "Event & CTF", icon: Flag },
   { key: "bookmarks", label: "Bookmark", icon: Bookmark },
 ];
@@ -17,6 +20,8 @@ interface Props {
   unread: (cat?: string) => number;
   update: (patch: Partial<Filters>) => void;
   openSettings: () => void;
+  openFilters: () => void;
+  activeCount: number;
 }
 
 function Toggle({ on, onClick, icon: Icon, label, tone }: { on: boolean; onClick: () => void; icon: LucideIcon; label: string; tone: string }) {
@@ -40,7 +45,7 @@ function Toggle({ on, onClick, icon: Icon, label, tone }: { on: boolean; onClick
   );
 }
 
-export function Sidebar({ f, stats, tags, unread, update, openSettings }: Props) {
+export function Sidebar({ f, stats, tags, unread, update, openSettings, openFilters, activeCount }: Props) {
   const sources = stats?.sources ?? [];
   const healthy = sources.filter((s) => s.last_status === "ok").length;
   const lastRun = sources.map((s) => s.last_run).sort().at(-1) ?? null;
@@ -109,6 +114,14 @@ export function Sidebar({ f, stats, tags, unread, update, openSettings }: Props)
             <Toggle on={f.critical} onClick={() => update({ critical: !f.critical })} icon={Flame} label="Kritis saja" tone="text-red-400" />
             <Toggle on={f.watch} onClick={() => update({ watch: !f.watch })} icon={Star} label="Watchlist" tone="text-cyan-400" />
             <Toggle on={f.unread} onClick={() => update({ unread: !f.unread })} icon={CircleDot} label="Belum dibaca" tone="text-cyan-400" />
+            <button
+              onClick={openFilters}
+              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm text-slate-400 transition hover:bg-slate-800/50 hover:text-slate-200"
+            >
+              <SlidersHorizontal className="size-4" />
+              Filter lanjutan
+              {activeCount > 0 && <span className="ml-auto rounded-full bg-cyan-500/20 px-1.5 text-[11px] text-cyan-200">{activeCount} aktif</span>}
+            </button>
           </div>
         </div>
 
@@ -119,9 +132,9 @@ export function Sidebar({ f, stats, tags, unread, update, openSettings }: Props)
               {tags.slice(0, 14).map(({ tag, n }) => (
                 <button
                   key={tag}
-                  onClick={() => update({ tag: f.tag === tag ? "" : tag })}
+                  onClick={() => update({ tags: f.tags.includes(tag) ? f.tags.filter((t) => t !== tag) : [...f.tags, tag] })}
                   className={`rounded-md px-1.5 py-0.5 text-xs transition ${
-                    f.tag === tag ? "bg-cyan-500/20 text-cyan-200" : "bg-slate-800/80 text-slate-400 hover:text-slate-100"
+                    f.tags.includes(tag) ? "bg-cyan-500/20 text-cyan-200" : "bg-slate-800/80 text-slate-400 hover:text-slate-100"
                   }`}
                 >
                   #{tag} <span className="text-slate-500">{n}</span>

@@ -1,0 +1,57 @@
+[
+ {
+  "name": "CoinDesk Data - Data API ",
+  "url": "https://bugcrowd.com/engagements/CCData-mbb-og",
+  "allows_disclosure": false,
+  "managed_by_bugcrowd": true,
+  "safe_harbor": "full",
+  "max_payout": 7500,
+  "targets": {
+   "in_scope": [
+    {
+     "type": "api",
+     "target": "http://data-api.coindesk.com/",
+     "uri": "http://data-api.coindesk.com/",
+     "name": "CoinDesk Data - Data API",
+     "ipAddress": ""
+    },
+    {
+     "type": "api",
+     "target": "https://tools-api.cryptocompare.com/",
+     "uri": "https://tools-api.cryptocompare.com/",
+     "name": "CoinDesk Data - Tools API",
+     "ipAddress": ""
+    }
+   ],
+   "out_of_scope": [
+    {
+     "type": "website",
+     "target": "https://www.coindesk.com/",
+     "uri": "https://www.coindesk.com/",
+     "name": "coindesk.com",
+     "ipAddress": ""
+    }
+   ]
+  }
+ },
+ {
+  "name": "FindOut InfoVis AB - Marketplace Bug Bounty Program",
+  "url": "https://bugcrowd.com/engagements/FindOut-infovis",
+  "allows_disclosure": false,
+  "managed_by_bugcrowd": true,
+  "safe_harbor": "full",
+  "max_payout": 1500,
+  "targets": {
+   "in_scope": [
+    {
+     "type": "website",
+     "target": "https://marketplace.atlassian.com/apps/1218391/dependency-map-for-jira-link-viewer?hosting=cloud",
+     "uri": "https://marketplace.atlassian.com/apps/1218391/dependency-map-for-jira-link-viewer?hosting=cloud",
+     "name": "https://marketplace.atlassian.com/apps/1218391/dependency-map-for-jira-link-viewer?hosting=cloud",
+     "ipAddress": null
+    }
+   ],
+   "out_of_scope": []
+  }
+ }
+]

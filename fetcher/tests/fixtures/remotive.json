@@ -1,0 +1,9 @@
+{"0-legal-notice": "Remotive API Legal Notice", "job-count": 2, "jobs": [
+ {"id": 2000001, "url": "https://remotive.com/remote-jobs/devops/cloud-security-engineer-2000001", "title": "Cloud Security Engineer",
+  "company_name": "Nimbus", "category": "DevOps / Sysadmin", "tags": ["aws", "security"], "job_type": "full_time",
+  "publication_date": "2026-12-12T08:00:00", "candidate_required_location": "APAC", "salary": "$100k - $140k",
+  "description": "<p>Secure our <i>AWS</i> estate.</p>"},
+ {"id": 2000002, "url": "https://remotive.com/remote-jobs/sales/account-exec-2000002", "title": "Account Executive",
+  "company_name": "Salesy", "category": "Sales", "tags": [], "job_type": "full_time",
+  "publication_date": "2026-12-12T08:00:00", "candidate_required_location": "USA", "salary": "", "description": "Sell."}
+]}

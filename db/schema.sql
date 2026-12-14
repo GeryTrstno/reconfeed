@@ -1,7 +1,7 @@
 -- ReconFeed schema: shared by local SQLite (dev/tests) and Cloudflare D1 (prod).
 CREATE TABLE IF NOT EXISTS items (
   id           TEXT PRIMARY KEY,           -- e.g. cve:CVE-2026-1234, news:<sha1>, ctf:<id>
-  category     TEXT NOT NULL,              -- cve | news | event | biz
+  category     TEXT NOT NULL,              -- cve | news | event | biz | bounty | job
   source       TEXT NOT NULL,
   title        TEXT NOT NULL,
   url          TEXT,

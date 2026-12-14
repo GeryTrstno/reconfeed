@@ -1,4 +1,5 @@
 import json
+from datetime import UTC, datetime
 
 from reconfeed.cli import load_config, run
 from reconfeed.store import SQLiteStore
@@ -15,6 +16,9 @@ def config(cache_dir):
     cfg = load_config()
     cfg["feeds"] = [{"name": "test", "url": "https://news.example.com/feed"}]
     cfg["settings"]["cache_dir"] = str(cache_dir)
+    # First-run look-back must reach the fixture article (10 Dec 2026) whatever today's date is,
+    # but not the 2024 one that the test expects to be filtered out.
+    cfg["settings"]["initial_days"] = (datetime.now(UTC) - datetime(2026, 12, 9, tzinfo=UTC)).days + 1
     return cfg
 
 
@@ -36,6 +40,10 @@ def test_full_run_merges_and_prioritises(client, tmp_path):
     assert store.execute("SELECT count(*) n FROM items WHERE category='event'")[0]["n"] == 1
     hits = store.execute("SELECT i.id FROM items_fts f JOIN items i ON i.rowid=f.rowid WHERE items_fts MATCH 'android'")
     assert hits
+    # phase 2 sources run in the same pipeline (bounty's first run is a silent baseline)
+    assert store.get_state("bounty")["last_status"] == "ok"
+    assert store.get_state("jobs")["last_status"] == "ok"
+    assert store.execute("SELECT count(*) n FROM items WHERE id = 'job:remoteok:1100001'")[0]["n"] == 1
 
 
 def test_rerun_is_idempotent_and_keeps_state(client, tmp_path):

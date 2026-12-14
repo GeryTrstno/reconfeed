@@ -8,9 +8,19 @@ settings:
   nvd_max_age_days: 30     # NVD re-analyses old CVEs constantly; skip those unless they are in KEV
   retention_news_days: 180
   retention_cve_days: 365
+  retention_job_days: 60
   cache_dir: .cache
 
-enabled_sources: [nvd, kev, ghsa, exploitdb, rss, ctftime]
+enabled_sources: [nvd, kev, ghsa, exploitdb, rss, ctftime, bounty, jobs]
+
+# Bug bounty: new programs + in-scope changes, diffed against the previous run (sources/bounty.py).
+bounty_platforms: [hackerone, bugcrowd, intigriti, yeswehack]
+
+# Security job listings (sources/jobs.py). every_hours throttles each API independently of the cron.
+jobs:
+  remoteok: {enabled: true, every_hours: 2}
+  remotive: {enabled: true, every_hours: 8}   # Remotive asks clients to call only a few times a day
+  hn: {enabled: true, every_hours: 6}         # "Ask HN: Who is hiring?" monthly thread
 
 feeds:
   # --- Security news (EN)
@@ -26,6 +36,20 @@ feeds:
   - {name: detikinet, url: "https://inet.detik.com/rss", category: news, lang: id, tags: [indonesia]}
   # Kompas Tekno has no public RSS endpoint (tekno.kompas.com/rss returns 404); kept disabled.
   - {name: kompas-tekno, url: "https://tekno.kompas.com/rss", category: news, lang: id, tags: [indonesia], enabled: false}
+  # --- Bug bounty write-ups (tab "Bug Bounty")
+  - {name: infosecwriteups, url: "https://infosecwriteups.com/feed", category: bounty, tags: [writeup]}
+  # --- Business & finance, Indonesia (tab "Bisnis")
+  - {name: cnbcindonesia-market, url: "https://www.cnbcindonesia.com/market/rss", category: biz, lang: id, tags: [indonesia, market]}
+  - {name: cnbcindonesia-news, url: "https://www.cnbcindonesia.com/news/rss", category: biz, lang: id, tags: [indonesia]}
+  - {name: cnbcindonesia-tech, url: "https://www.cnbcindonesia.com/tech/rss", category: biz, lang: id, tags: [indonesia, tech]}
+  - {name: katadata, url: "https://katadata.co.id/rss", category: biz, lang: id, tags: [indonesia]}
+  - {name: detikfinance, url: "https://finance.detik.com/rss", category: biz, lang: id, tags: [indonesia]}
+  # --- Business & startups, Southeast Asia
+  - {name: techinasia, url: "https://www.techinasia.com/feed", category: biz, tags: [startup, asia]}
+  # Kontan (rss.kontan.co.id) answers bots with 403 and Bisnis.com with a Cloudflare challenge; kept
+  # disabled so they don't mark every run "partial". Katadata and detikFinance cover the same ground.
+  - {name: kontan, url: "https://rss.kontan.co.id/news/keuangan", category: biz, lang: id, tags: [indonesia], enabled: false}
+  - {name: bisnis, url: "https://www.bisnis.com/rss", category: biz, lang: id, tags: [indonesia], enabled: false}
 
 watchlist:
   - {term: Fortinet, kind: vendor, weight: 40}
