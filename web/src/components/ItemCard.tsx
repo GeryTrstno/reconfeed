@@ -1,4 +1,4 @@
-import { Bookmark, BookmarkCheck, CalendarDays, Check, ExternalLink, Flag, Newspaper, ShieldAlert, Undo2 } from "lucide-react";
+import { Bookmark, BookmarkCheck, Briefcase, Bug, CalendarDays, Check, ExternalLink, Flag, Newspaper, ShieldAlert, TrendingUp, Undo2 } from "lucide-react";
 import { cvssClass, relTime, safeHref, sourceLabel, wib } from "../format";
 import type { Item } from "../types";
 
@@ -10,7 +10,7 @@ interface Props {
   onTag: (tag: string) => void;
 }
 
-const ICON = { cve: ShieldAlert, news: Newspaper, event: Flag, biz: Newspaper } as const;
+const ICON = { cve: ShieldAlert, news: Newspaper, event: Flag, biz: TrendingUp, bounty: Bug, job: Briefcase } as const;
 const HIDDEN_TAGS = new Set(["critical", "kev", "exploit-available"]);
 
 export function ItemCard({ item, onOpen, onToggleRead, onToggleBookmark, onTag }: Props) {

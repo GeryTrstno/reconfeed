@@ -1,4 +1,4 @@
-export type Category = "cve" | "news" | "event" | "biz";
+export type Category = "cve" | "news" | "event" | "biz" | "bounty" | "job";
 
 export interface Item {
   id: string;
@@ -39,15 +39,35 @@ export interface WatchTerm {
   weight: number;
 }
 
+export type Severity = "critical" | "high" | "medium" | "low";
+
 export interface Filters {
   tab: "all" | Category | "bookmarks";
   q: string;
-  tag: string;
+  /** Match any of these tags. */
+  tags: string[];
+  /** Match any of these sources. */
+  sources: string[];
+  severity: Severity[];
+  /** CVSS range, 0..10; the full range means "no CVSS filter". */
+  cvssMin: number;
+  cvssMax: number;
+  /** EPSS probability 0..1; 0 means off. */
+  epssMin: number;
+  kev: boolean;
+  exploit: boolean;
   critical: boolean;
   watch: boolean;
   unread: boolean;
   sort: "recent" | "priority";
   days: number;
+  /** Custom date range (YYYY-MM-DD, WIB). Overrides `days` when set. */
+  from: string;
+  to: string;
+}
+
+export interface Facets {
+  sources: { source: string; category: Category; n: number }[];
 }
 
 export interface Highlights {

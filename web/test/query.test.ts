@@ -12,7 +12,7 @@ describe("ftsQuery", () => {
 
 describe("buildItemsQuery", () => {
   it("always binds user input as parameters", () => {
-    const { sql, params } = buildItemsQuery({ category: "cve", q: "x'; DROP TABLE items;--", tag: "RCE", critical: true });
+    const { sql, params } = buildItemsQuery({ category: "cve", q: "x'; DROP TABLE items;--", tags: ["RCE"], critical: true });
     expect(sql).not.toContain("DROP");
     expect(sql).toContain("is_critical = 1");
     expect(params).toContain("rce");
@@ -45,5 +45,58 @@ describe("mixed feed", () => {
     expect(buildItemsQuery({}).sql).toContain("category <> 'event'");
     expect(buildItemsQuery({ bookmarked: true }).sql).not.toContain("category <> 'event'");
     expect(buildItemsQuery({ category: "event" }).sql).not.toContain("category <> 'event'");
+  });
+});
+
+describe("advanced filters", () => {
+  it("binds lists, ranges and flags as parameters", () => {
+    const { sql, params } = buildItemsQuery({
+      category: "cve",
+      severity: ["CRITICAL", "high", "bogus"],
+      cvss_min: 7,
+      cvss_max: 9.5,
+      epss_min: 0.1,
+      kev: true,
+      exploit: true,
+      sources: ["nvd", "ghsa"],
+      tags: ["rce", "RCE", "sqli"],
+    });
+    expect(sql).toContain("IN (?, ?)) "); // severity: bogus dropped
+    expect(sql).toContain("cvss >= ?");
+    expect(sql).toContain("cvss <= ?");
+    expect(sql).toContain("epss >= ?");
+    expect(sql).toContain("in_kev = 1");
+    expect(sql).toContain("has_exploit = 1");
+    expect(sql).toContain("source IN (?, ?)");
+    expect(sql).toContain("WHERE value IN (?, ?)"); // tags deduped case-insensitively
+    expect(params).toEqual(expect.arrayContaining(["critical", "high", 7, 9.5, 0.1, "nvd", "ghsa", "rce", "sqli"]));
+    expect(params).not.toContain("bogus");
+  });
+  it("treats the full CVSS range and zero EPSS as no filter", () => {
+    const { sql } = buildItemsQuery({ cvss_min: 0, cvss_max: 10, epss_min: 0 });
+    expect(sql).not.toContain("cvss >=");
+    expect(sql).not.toContain("cvss <=");
+    expect(sql).not.toContain("epss >=");
+  });
+  it("clamps out-of-range numbers", () => {
+    const { params } = buildItemsQuery({ cvss_min: 42, epss_min: 7 });
+    expect(params).toContain(10);
+    expect(params).toContain(1);
+  });
+  it("maps GHSA 'moderate' onto medium", () => {
+    expect(buildItemsQuery({ severity: ["medium"] }).sql).toContain("WHEN 'moderate' THEN 'medium'");
+  });
+  it("uses a custom date range instead of the day window and rejects bad dates", () => {
+    const { sql, params } = buildItemsQuery({ from: "2026-12-01", to: "2026-12-10", days: 3 });
+    expect(params).toEqual(expect.arrayContaining(["2026-12-01", "2026-12-10"]));
+    expect(params).not.toContain("-3 days");
+    expect(sql).toContain("'+1 day', '-7 hours'");
+    const bad = buildItemsQuery({ from: "2026-12-01'; --" });
+    expect(bad.params).not.toContain("2026-12-01'; --");
+  });
+  it("caps list sizes", () => {
+    const many = Array.from({ length: 100 }, (_, i) => `s${i}`);
+    const { params } = buildItemsQuery({ sources: many });
+    expect(params.filter((p) => typeof p === "string" && p.startsWith("s"))).toHaveLength(20);
   });
 });

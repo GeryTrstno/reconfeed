@@ -20,6 +20,8 @@ app.use("*", async (c, next) => {
 });
 
 const flag = (v: string | undefined) => v === "1" || v === "true";
+const list = (v: string | undefined) => (v ? v.slice(0, 1000).split(",") : undefined);
+const num = (v: string | undefined) => (v != null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : undefined);
 const ID_RE = /^(cve|news|ctf|ghsa|edb):[\w.:-]{1,80}$/;
 
 function parseItem(row: Record<string, unknown>) {
@@ -39,8 +41,16 @@ app.get("/items", async (c) => {
   const query: ItemQuery = {
     category: p.category,
     q: p.q?.slice(0, 200),
-    tag: p.tag,
-    source: p.source,
+    tags: list(p.tag),
+    sources: list(p.source),
+    severity: list(p.severity),
+    cvss_min: num(p.cvss_min),
+    cvss_max: num(p.cvss_max),
+    epss_min: num(p.epss_min),
+    kev: flag(p.kev),
+    exploit: flag(p.exploit),
+    from: p.from,
+    to: p.to,
     unread: flag(p.unread),
     bookmarked: flag(p.bookmarked),
     critical: flag(p.critical),
@@ -104,6 +114,17 @@ app.get("/tags", async (c) => {
      GROUP BY j.value ORDER BY n DESC LIMIT 30`,
   ).all();
   return c.json(results);
+});
+
+// Options for the filter panel: which sources actually have items, so the list never offers dead ends.
+app.get("/facets", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT source, category, count(*) AS n FROM items
+     WHERE coalesce(published_at, fetched_at) >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-90 days')
+        OR (category = 'event' AND coalesce(event_end, event_start) >= ${ISO_NOW})
+     GROUP BY source, category ORDER BY n DESC`,
+  ).all();
+  return c.json({ sources: results });
 });
 
 const setState = (field: "read_at" | "bookmarked_at", on: boolean) => async (c: any) => {

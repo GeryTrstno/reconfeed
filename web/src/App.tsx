@@ -1,38 +1,23 @@
-import { CheckCheck, Loader2, RefreshCw, Search, Settings, ShieldAlert, X } from "lucide-react";
+import { CheckCheck, Loader2, RefreshCw, Search, Settings, ShieldAlert, SlidersHorizontal, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, SetupRequired, type SetupInfo } from "./api";
+import { FilterSheet } from "./components/FilterSheet";
 import { ItemCard } from "./components/ItemCard";
 import { SettingsSheet } from "./components/SettingsSheet";
 import { RightRail } from "./components/RightRail";
 import { SetupScreen } from "./components/SetupScreen";
 import { NAV, Sidebar } from "./components/Sidebar";
-import type { Filters, Highlights, Item, Stats } from "./types";
+import { activeFilters, clearedFilters, parseFilters, serializeFilters } from "./filters";
+import { sourceLabel } from "./format";
+import type { Facets, Filters, Highlights, Item, Stats } from "./types";
 
 const TABS = NAV;
 
-const DEFAULT: Filters = { tab: "all", q: "", tag: "", critical: false, watch: false, unread: false, sort: "recent", days: 7 };
-
-function readHash(): Filters {
-  const p = new URLSearchParams(window.location.hash.slice(1));
-  return {
-    ...DEFAULT,
-    tab: (TABS.find((t) => t.key === p.get("tab"))?.key ?? "all") as Filters["tab"],
-    q: p.get("q") ?? "",
-    tag: p.get("tag") ?? "",
-    critical: p.get("critical") === "1",
-    watch: p.get("watch") === "1",
-    unread: p.get("unread") === "1",
-    sort: p.get("sort") === "priority" ? "priority" : "recent",
-    days: Number(p.get("days")) || DEFAULT.days,
-  };
-}
+const readHash = (): Filters => parseFilters(window.location.hash, TABS.map((t) => t.key));
 
 function writeHash(f: Filters) {
-  const p = new URLSearchParams();
-  for (const [k, v] of Object.entries(f)) {
-    if (v !== (DEFAULT as any)[k]) p.set(k, typeof v === "boolean" ? "1" : String(v));
-  }
-  history.replaceState(null, "", p.toString() ? `#${p}` : window.location.pathname);
+  const qs = serializeFilters(f);
+  history.replaceState(null, "", qs ? `#${qs}` : window.location.pathname);
 }
 
 function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
@@ -59,6 +44,8 @@ export default function App() {
   const [tags, setTags] = useState<{ tag: string; n: number }[]>([]);
   const [highlights, setHighlights] = useState<Highlights | null>(null);
   const [settings, setSettings] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [facets, setFacets] = useState<Facets | null>(null);
   const [qInput, setQInput] = useState(f.q);
   const [setup, setSetup] = useState<SetupInfo | null>(null);
   const reqId = useRef(0);
@@ -103,6 +90,7 @@ export default function App() {
     loadStats();
     api.tags().then(setTags).catch(() => undefined);
     api.highlights().then(setHighlights).catch(() => undefined);
+    api.facets().then(setFacets).catch(() => undefined);
   }, [loadStats]);
 
   // debounce search box
@@ -133,11 +121,14 @@ export default function App() {
     api.highlights().then(setHighlights).catch(() => undefined);
   };
   const markAllRead = async () => {
-    await api.readAll(["cve", "news", "event"].includes(f.tab) ? f.tab : undefined);
+    await api.readAll(f.tab !== "all" && f.tab !== "bookmarks" ? f.tab : undefined);
     setItems((xs) => xs.map((x) => ({ ...x, read_at: x.read_at ?? new Date().toISOString() })));
     loadStats();
   };
   const title = TABS.find((t) => t.key === f.tab)?.label ?? "Semua";
+  const chips = activeFilters(f, sourceLabel);
+  const countLabel = `${items.length}${next != null ? "+" : ""}`;
+  const addTag = (tag: string) => !f.tags.includes(tag) && update({ tags: [...f.tags, tag] });
 
   const sortSelect = (
     <select
@@ -153,8 +144,8 @@ export default function App() {
   const daysSelect =
     f.tab !== "event" && f.tab !== "bookmarks" ? (
       <select
-        value={f.days}
-        onChange={(e) => update({ days: Number(e.target.value) })}
+        value={f.from || f.to ? "custom" : f.days}
+        onChange={(e) => (e.target.value === "custom" ? setFilterOpen(true) : update({ days: Number(e.target.value), from: "", to: "" }))}
         className="shrink-0 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs lg:py-2 lg:text-sm"
         aria-label="Rentang waktu"
       >
@@ -162,6 +153,8 @@ export default function App() {
         <option value={3}>3 hari</option>
         <option value={7}>7 hari</option>
         <option value={30}>30 hari</option>
+        <option value={90}>90 hari</option>
+        <option value="custom">{f.from || f.to ? "Rentang custom" : "Custom…"}</option>
       </select>
     ) : null;
   const searchBox = (
@@ -177,6 +170,37 @@ export default function App() {
     </label>
   );
   const iconBtn = "rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-slate-100";
+  const filterBtn = (cls: string) => (
+    <button
+      onClick={() => setFilterOpen(true)}
+      className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border transition ${
+        chips.length ? "border-cyan-500/60 bg-cyan-500/10 text-cyan-200" : "border-slate-700 text-slate-300 hover:bg-slate-800"
+      } ${cls}`}
+    >
+      <SlidersHorizontal className="size-3.5" />
+      Filter
+      {chips.length > 0 && <span className="rounded-full bg-cyan-500/25 px-1.5 text-[11px]">{chips.length}</span>}
+    </button>
+  );
+  const chipRow = chips.length > 0 && (
+    <>
+      {chips.map((c) => (
+        <button
+          key={c.key}
+          onClick={() => update(c.clear)}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-slate-800 px-2.5 py-0.5 text-xs text-slate-200 hover:bg-slate-700"
+          aria-label={`Hapus filter ${c.label}`}
+        >
+          {c.label} <X className="size-3" />
+        </button>
+      ))}
+      {chips.length > 1 && (
+        <button onClick={() => update(clearedFilters(f))} className="shrink-0 px-1 text-xs text-slate-500 hover:text-slate-200">
+          Hapus semua
+        </button>
+      )}
+    </>
+  );
 
   if (setup) {
     return (
@@ -188,7 +212,16 @@ export default function App() {
 
   return (
     <div className="min-h-dvh">
-      <Sidebar f={f} stats={stats} tags={tags} unread={unread} update={update} openSettings={() => setSettings(true)} />
+      <Sidebar
+        f={f}
+        stats={stats}
+        tags={tags}
+        unread={unread}
+        update={update}
+        openSettings={() => setSettings(true)}
+        openFilters={() => setFilterOpen(true)}
+        activeCount={chips.length}
+      />
 
       <div className="lg:pl-64">
         {/* Mobile header */}
@@ -241,6 +274,7 @@ export default function App() {
         <header className="sticky top-0 z-20 hidden border-b border-slate-800/80 bg-[#0b1220]/90 backdrop-blur lg:block">
           <div className="mx-auto flex max-w-[1600px] items-center gap-3 px-8 py-3">
             {searchBox}
+            {filterBtn("px-3 py-2 text-sm")}
             {sortSelect}
             {daysSelect}
             <button onClick={markAllRead} className={iconBtn} title="Tandai semua sudah dibaca" aria-label="Tandai semua sudah dibaca">
@@ -257,30 +291,16 @@ export default function App() {
           {/* Desktop page title */}
           <div className="hidden items-end gap-3 pt-6 pb-1 lg:flex">
             <h2 className="text-xl font-semibold text-slate-100">{title}</h2>
-            <p className="pb-0.5 text-sm text-slate-500">
-              {items.length}
-              {next != null ? "+" : ""} item
-              {f.critical && " · kritis"}
-              {f.watch && " · watchlist"}
-              {f.unread && " · belum dibaca"}
-            </p>
-            {f.tag && (
-              <button onClick={() => update({ tag: "" })} className="mb-0.5 inline-flex items-center gap-1 rounded-full bg-slate-700 px-2.5 py-0.5 text-xs">
-                #{f.tag} <X className="size-3" />
-              </button>
-            )}
+            <p className="pb-0.5 text-sm text-slate-500">{countLabel} item</p>
           </div>
+          {chips.length > 0 && <div className="hidden flex-wrap items-center gap-1.5 pt-2 lg:flex">{chipRow}</div>}
 
           {/* Mobile filter chips */}
           <div className="scrollbar-none mt-3 flex items-center gap-2 overflow-x-auto pb-1 lg:hidden">
+            {filterBtn("px-2.5 py-1 text-xs")}
             <Chip on={f.critical} onClick={() => update({ critical: !f.critical })}>🔴 Kritis</Chip>
             <Chip on={f.watch} onClick={() => update({ watch: !f.watch })}>★ Watchlist</Chip>
             <Chip on={f.unread} onClick={() => update({ unread: !f.unread })}>Belum dibaca</Chip>
-            {f.tag && (
-              <button onClick={() => update({ tag: "" })} className="inline-flex shrink-0 items-center gap-1 rounded-full bg-slate-700 px-3 py-1 text-xs">
-                #{f.tag} <X className="size-3" />
-              </button>
-            )}
             <span className="ml-auto" />
             {sortSelect}
             {daysSelect}
@@ -288,6 +308,8 @@ export default function App() {
               <CheckCheck className="size-4" />
             </button>
           </div>
+
+          {chips.length > 0 && <div className="scrollbar-none mt-2 flex items-center gap-1.5 overflow-x-auto lg:hidden">{chipRow}</div>}
 
           <main className="mt-3 space-y-3 lg:mt-4">
             {error && <p className="rounded-lg border border-red-500/40 bg-red-950/30 p-3 text-sm text-red-300">{error}</p>}
@@ -298,10 +320,19 @@ export default function App() {
                 onOpen={(x) => !x.read_at && markRead(x, true)}
                 onToggleRead={(x) => markRead(x, !x.read_at)}
                 onToggleBookmark={toggleBookmark}
-                onTag={(tag) => update({ tag })}
+                onTag={addTag}
               />
             ))}
-            {!loading && !items.length && !error && <p className="py-16 text-center text-sm text-slate-500">Tidak ada item untuk filter ini.</p>}
+            {!loading && !items.length && !error && (
+              <div className="py-16 text-center text-sm text-slate-500">
+                <p>Tidak ada item untuk filter ini.</p>
+                {chips.length > 0 && (
+                  <button onClick={() => update(clearedFilters(f))} className="mt-3 rounded-lg border border-slate-700 px-3 py-1.5 text-slate-300 hover:bg-slate-800">
+                    Hapus semua filter
+                  </button>
+                )}
+              </div>
+            )}
             {loading && (
               <div className="flex justify-center py-6">
                 <Loader2 className="size-5 animate-spin text-slate-500" />
@@ -320,6 +351,7 @@ export default function App() {
         </div>
       </div>
 
+      <FilterSheet open={filterOpen} onClose={() => setFilterOpen(false)} f={f} update={update} facets={facets} tags={tags} count={countLabel} />
       <SettingsSheet open={settings} onClose={() => setSettings(false)} stats={stats} onChanged={() => load(f)} />
     </div>
   );
