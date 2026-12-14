@@ -31,7 +31,10 @@ def test_full_run_merges_and_prioritises(client, tmp_path):
     assert row["cvss"] == 9.8 and row["in_kev"] == 1 and row["has_exploit"] == 1
     assert row["epss"] == 0.91 and row["is_critical"] == 1
     assert "Fortinet" in json.loads(row["watch_hits"])
-    assert {"kev", "critical", "rce", "ransomware"} <= set(json.loads(row["tags"]))
+    assert {"kev", "critical", "rce", "ransomware", "metasploit"} <= set(json.loads(row["tags"]))
+    assert json.loads(row["extra"])["metasploit"][0]["path"] == "exploit/linux/http/fortios_rce"
+    ghsa = store.execute("SELECT tags, extra FROM items WHERE id = 'cve:CVE-2026-3333'")[0]
+    assert "nuclei-template" in json.loads(ghsa["tags"])
     # GHSA has the nicest title, KEV beats NVD
     assert row["source"] == "cisa-kev"
 

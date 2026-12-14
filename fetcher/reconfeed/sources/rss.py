@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import calendar
 import logging
+import re
 from datetime import UTC, datetime, timedelta
 
 import feedparser
@@ -11,6 +12,25 @@ from ..models import Item, canonical_url, clean_text, iso, short_hash
 from . import Context
 
 log = logging.getLogger(__name__)
+CVE_RE = re.compile(r"CVE-\d{4}-\d{4,}", re.I)
+CVSS_RE = re.compile(r"CVSS(?:v?3(?:\.\d)?)?\s*(?:Base\s*)?Score\s*:?\s*(\d{1,2}(?:\.\d)?)", re.I)
+
+
+def _severity(score: float) -> str:
+    return "critical" if score >= 9 else "high" if score >= 7 else "medium" if score >= 4 else "low"
+
+
+def _psirt_fields(text: str) -> dict:
+    """Vendor advisories (feed option `psirt: true`): pull the CVSS score and CVE ids out of the text."""
+    out: dict = {}
+    if m := CVSS_RE.search(text):
+        score = float(m.group(1))
+        if 0 <= score <= 10:
+            out.update(cvss=score, severity=_severity(score))
+    cves = sorted({c.upper() for c in CVE_RE.findall(text)})
+    if cves:
+        out["extra"] = {"cves": cves[:20]}
+    return out
 
 
 def _entry_time(entry) -> datetime | None:
@@ -32,12 +52,19 @@ def parse_feed(content: bytes, feed: dict, since: datetime | None = None) -> lis
         if since and ts and ts < since:
             continue
         url = canonical_url(link)
+        raw_summary = e.get("summary") or e.get("description")
+        extra_fields = {}
+        if feed.get("psirt"):
+            extra_fields = _psirt_fields(clean_text(f"{e.get('title', '')} {raw_summary or ''}", 4000) or "")
+        if prefix := feed.get("title_prefix"):
+            title = f"{prefix}: {title}"
         items.append(Item(
             id=f"news:{short_hash(url)}", category=feed.get("category", "news"), source=feed["name"],
-            title=title, url=link, summary=clean_text(e.get("summary") or e.get("description"), 400),
+            title=title, url=link, summary=clean_text(raw_summary, 400),
             lang=feed.get("lang", "en"), published_at=iso(ts),
             tags=list(feed.get("tags", [])) + [t.get("term", "").lower() for t in e.get("tags", [])
                                                  if t.get("term")][:5],
+            **extra_fields,
         ))
     return items
 

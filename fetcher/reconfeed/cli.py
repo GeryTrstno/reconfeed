@@ -22,6 +22,7 @@ from .models import Item, iso, merge_items, parse_iso, utcnow
 from .sources import Context, registry
 from .sources import epss as epss_src
 from .sources import exploitdb as edb_src
+from .sources import signals as signals_src
 from .store import D1Store, SQLiteStore, Store
 from .tagging import Tagger
 
@@ -53,6 +54,7 @@ def run(store: Store, config: dict, only: set[str] | None = None, client: Polite
     collected: list[Item] = []
     report: dict[str, str] = {}
     exploit_cves: set[str] = set()
+    signals: signals_src.Signals | None = None
     client = client or PoliteClient(min_interval=settings.get("min_interval", 1.0))
 
     for name in enabled:
@@ -65,6 +67,8 @@ def run(store: Store, config: dict, only: set[str] | None = None, client: Polite
         try:
             if name == "exploitdb":
                 exploit_cves, items = edb_src.load(ctx)
+            elif name == "signals":
+                signals, items = signals_src.load(ctx), []
             else:
                 items = fetchers[name](ctx)
             errors = ctx.state.pop("_errors", [])
@@ -92,12 +96,20 @@ def run(store: Store, config: dict, only: set[str] | None = None, client: Polite
             log.warning("epss enrichment failed: %s", exc)
             report["epss"] = f"ERROR {exc}"
     for it in items:
+        if signals:
+            signals.apply(it)
         tagger.apply(it)
     n = store.upsert(items)
     # Exploits published for CVEs we already stored in earlier runs
     recent_exploit_cves = {c for it in collected if it.source == "exploit-db" for c in it.extra.get("cves", [])}
     if recent_exploit_cves:
         store.flag_exploits(recent_exploit_cves)
+    # Metasploit modules / nuclei templates that appeared for CVEs stored in earlier runs
+    if signals:
+        exploits = signals.new_metasploit_exploits
+        store.flag_signal(exploits, "metasploit", exploit=True)
+        store.flag_signal(signals.new_metasploit - exploits, "metasploit")
+        store.flag_signal(signals.new_nuclei, "nuclei-template")
     store.prune(settings.get("retention_news_days", 180), settings.get("retention_cve_days", 365),
                 settings.get("retention_job_days", 60))
     report["upserted"] = str(n)

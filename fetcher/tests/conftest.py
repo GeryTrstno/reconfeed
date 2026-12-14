@@ -33,6 +33,10 @@ def handler(request: httpx.Request) -> httpx.Response:
         cves = request.url.params["cve"].split(",")
         return httpx.Response(200, json={"data": [{"cve": c, "epss": "0.91" if c == "CVE-2026-1111" else "0.01"}
                                                   for c in cves]})
+    if host == "raw.githubusercontent.com" and request.url.path.endswith("modules_metadata_base.json"):
+        return httpx.Response(200, content=fixture_bytes("msf_modules.json"), headers={"ETag": '"m1"'})
+    if host == "raw.githubusercontent.com" and request.url.path.endswith("/cves.json"):
+        return httpx.Response(200, content=fixture_bytes("nuclei_cves.json"), headers={"ETag": '"n1"'})
     if host == "raw.githubusercontent.com":  # bounty-targets-data
         platform = request.url.path.rsplit("/", 1)[-1].removesuffix("_data.json")
         return httpx.Response(200, content=fixture_bytes(f"bounty_{platform}.json"))
