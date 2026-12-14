@@ -129,7 +129,7 @@ export function buildItemsQuery(q: ItemQuery): { sql: string; params: unknown[] 
   if (q.unread) where.push("read_at IS NULL");
   if (q.bookmarked) where.push("bookmarked_at IS NOT NULL");
   if (q.critical) where.push("is_critical = 1");
-  if (q.watch) where.push("watch_hits <> '[]'");
+  if (q.watch) where.push("is_watched = 1");
 
   const order = isEvents
     ? "event_start ASC"

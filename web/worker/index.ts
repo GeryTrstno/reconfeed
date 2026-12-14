@@ -2,7 +2,9 @@ import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import { accessAuth } from "./auth";
 import { sendDigest } from "./digest";
+import { cached, invalidate } from "./cache";
 import { checkSources, dispatchFetch } from "./ops";
+import { indexTerm } from "./watch";
 import type { Env } from "./env";
 import { buildItemsQuery, CATEGORIES, ISO_NOW, type ItemQuery } from "./query";
 
@@ -96,7 +98,7 @@ app.get("/stats", async (c) => {
 });
 
 // Right-hand panel on wide screens: what deserves attention right now.
-app.get("/highlights", async (c) => {
+app.get("/highlights", cached(300), async (c) => {
   const db = c.env.DB;
   const cols = "id, category, source, title, url, cvss, epss, in_kev, has_exploit, event_start, event_end, extra, watch_hits, priority";
   const [crit, events, watch, bounty] = await db.batch<Record<string, unknown>>([
@@ -105,7 +107,7 @@ app.get("/highlights", async (c) => {
       ORDER BY priority DESC, coalesce(published_at, fetched_at) DESC LIMIT 6`),
     db.prepare(`SELECT ${cols} FROM v_items WHERE category = 'event' AND event_start >= ${ISO_NOW}
       ORDER BY event_start ASC LIMIT 6`),
-    db.prepare(`SELECT ${cols} FROM v_items WHERE watch_hits <> '[]' AND category <> 'event'
+    db.prepare(`SELECT ${cols} FROM v_items WHERE is_watched = 1 AND category <> 'event'
       AND coalesce(published_at, fetched_at) >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 days')
       ORDER BY priority DESC LIMIT 6`),
     db.prepare(`SELECT ${cols} FROM v_items WHERE category = 'bounty' AND json_extract(extra, '$.kind') = 'new'
@@ -120,7 +122,7 @@ app.get("/highlights", async (c) => {
   });
 });
 
-app.get("/tags", async (c) => {
+app.get("/tags", cached(600), async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT j.value AS tag, count(*) AS n FROM items, json_each(items.tags) j
      WHERE coalesce(published_at, fetched_at) >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-14 days')
@@ -131,7 +133,7 @@ app.get("/tags", async (c) => {
 });
 
 // Options for the filter panel: which sources actually have items, so the list never offers dead ends.
-app.get("/facets", async (c) => {
+app.get("/facets", cached(600), async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT source, category, count(*) AS n FROM items
      WHERE coalesce(published_at, fetched_at) >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-90 days')
@@ -178,16 +180,24 @@ app.post("/watchlist", async (c) => {
   if (term.length < 2 || term.length > 60) return c.json({ error: "term must be 2-60 chars" }, 400);
   const kind = ["vendor", "product", "keyword"].includes(body.kind ?? "") ? body.kind : "keyword";
   const weight = Math.min(Math.max(Math.trunc(Number(body.weight) || 30), 5), 100);
-  await c.env.DB.prepare(
-    "INSERT INTO watchlist (term, kind, weight) VALUES (?, ?, ?) ON CONFLICT(term) DO UPDATE SET kind = excluded.kind, weight = excluded.weight",
-  ).bind(term, kind, weight).run();
-  return c.json({ ok: true }, 201);
+  const row = await c.env.DB.prepare(
+    `INSERT INTO watchlist (term, kind, weight) VALUES (?, ?, ?)
+     ON CONFLICT(term) DO UPDATE SET kind = excluded.kind, weight = excluded.weight RETURNING id, term`,
+  ).bind(term, kind, weight).first<{ id: number; term: string }>();
+  // Match the term against stored items right away, so old items are re-ranked instantly.
+  const matched = row ? await indexTerm(c.env.DB, row.id, row.term) : 0;
+  await invalidate(c.req.url, ["/api/highlights"]);
+  return c.json({ ok: true, matched }, 201);
 });
 
 app.delete("/watchlist/:id", async (c) => {
   const id = Number(c.req.param("id"));
   if (!Number.isInteger(id)) return c.json({ error: "bad id" }, 400);
-  await c.env.DB.prepare("DELETE FROM watchlist WHERE id = ?").bind(id).run();
+  await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM item_watch WHERE watch_id = ?").bind(id),
+    c.env.DB.prepare("DELETE FROM watchlist WHERE id = ?").bind(id),
+  ]);
+  await invalidate(c.req.url, ["/api/highlights"]);
   return c.json({ ok: true });
 });
 

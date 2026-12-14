@@ -1,33 +1,13 @@
 /// <reference types="node" />
 // End-to-end checks of the API's write guard (F7) and the digest rate limit (F5), with D1 emulated by
 // node:sqlite over the real schema and auth in local-dev mode.
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import { app } from "../worker/index";
-
-function d1(db: DatabaseSync) {
-  const stmt = (sql: string, params: unknown[] = []) => ({
-    bind: (...p: unknown[]) => stmt(sql, p),
-    async run() {
-      const r = db.prepare(sql).run(...(params as never[]));
-      return { meta: { changes: Number(r.changes) } };
-    },
-    async all() {
-      return { results: db.prepare(sql).all(...(params as never[])) };
-    },
-    async first() {
-      return db.prepare(sql).get(...(params as never[])) ?? null;
-    },
-  });
-  return { prepare: (sql: string) => stmt(sql) };
-}
+import { d1, schemaDb } from "./d1shim";
 
 let env: Record<string, unknown>;
 beforeEach(() => {
-  const db = new DatabaseSync(":memory:");
-  db.exec(readFileSync(resolve(process.cwd(), "../db/schema.sql"), "utf8"));
+  const db = schemaDb();
   db.exec("INSERT INTO items (id, category, source, title, fetched_at) VALUES ('cve:CVE-2026-1', 'cve', 'nvd', 't', '2026-12-14T00:00:00Z')");
   env = { DB: d1(db), AUTH_DISABLED: "true" };
 });

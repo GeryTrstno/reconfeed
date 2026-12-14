@@ -17,6 +17,7 @@ from pathlib import Path
 
 import yaml
 
+from . import watch
 from .http import PoliteClient
 from .models import Item, iso, merge_items, parse_iso, utcnow
 from .sources import Context, registry
@@ -100,6 +101,9 @@ def run(store: Store, config: dict, only: set[str] | None = None, client: Polite
             signals.apply(it)
         tagger.apply(it)
     n = store.upsert(items)
+    # Watchlist matches: re-index everything if the watchlist changed, else just this run's items.
+    if not watch.rebuild_if_changed(store):
+        watch.index_items(store, items)
     # Exploits published for CVEs we already stored in earlier runs
     recent_exploit_cves = {c for it in collected if it.source == "exploit-db" for c in it.extra.get("cves", [])}
     if recent_exploit_cves:
@@ -113,7 +117,32 @@ def run(store: Store, config: dict, only: set[str] | None = None, client: Polite
     store.prune(settings.get("retention_news_days", 180), settings.get("retention_cve_days", 365),
                 settings.get("retention_job_days", 60))
     report["upserted"] = str(n)
+    if not only or "epss" in only:
+        report["epss-refresh"] = refresh_epss(store, client, settings, now)
+
     return report
+
+
+def refresh_epss(store: Store, client: PoliteClient, settings: dict, now) -> str:
+    """Daily EPSS refresh for stored CVEs. Saved under fetch_state 'epss-refresh' on every run (so the
+    health check does not see a once-a-day job as failing); the last refresh time lives in its state."""
+    st = store.get_state("epss-refresh")
+    state = st.get("state") or {}
+    last = parse_iso(state.get("last_refresh"))
+    every = timedelta(hours=settings.get("epss_refresh_hours", 20))
+    if last and now - last < every:
+        result = f"skipped (next in {int((last + every - now).total_seconds() // 3600)} h)"
+        store.save_state("epss-refresh", run=iso(now), success=iso(now), status="ok", count=0, state=state)
+        return result
+    try:
+        n = epss_src.refresh_stored(store, client, days=settings.get("epss_refresh_days", 30))
+    except Exception as exc:
+        log.warning("epss refresh failed: %s", exc)
+        store.save_state("epss-refresh", run=iso(now), success=None, status=f"error: {exc}", count=0, state=state)
+        return f"ERROR {exc}"
+    state["last_refresh"] = iso(now)
+    store.save_state("epss-refresh", run=iso(now), success=iso(now), status="ok", count=n, state=state)
+    return f"{n} scores updated"
 
 
 def main(argv: list[str] | None = None) -> int:
