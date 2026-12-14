@@ -65,7 +65,7 @@ export async function sendDigest(env: Env): Promise<{ sent: boolean; reason?: st
   const since = "coalesce(published_at, fetched_at) >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 days')";
   const [crit, watch, news, events] = await db.batch<Row>([
     db.prepare(`${base} WHERE category = 'cve' AND is_critical = 1 AND ${since} ORDER BY priority DESC LIMIT 8`),
-    db.prepare(`${base} WHERE watch_hits <> '[]' AND is_critical = 0 AND ${since} ORDER BY priority DESC LIMIT 6`),
+    db.prepare(`${base} WHERE is_watched = 1 AND is_critical = 0 AND ${since} ORDER BY priority DESC LIMIT 6`),
     db.prepare(`${base} WHERE category = 'news' AND ${since} ORDER BY priority DESC LIMIT 6`),
     db.prepare(`${base} WHERE category = 'event' AND event_start BETWEEN ${ISO_NOW}
        AND strftime('%Y-%m-%dT%H:%M:%SZ','now','+7 days') ORDER BY event_start LIMIT 6`),

@@ -35,6 +35,7 @@ export const SOURCE_LABEL: Record<string, string> = {
   securityweek: "SecurityWeek", darkreading: "Dark Reading", "portswigger-research": "PortSwigger Research",
   "project-zero": "Project Zero", detikinet: "detikInet", "kompas-tekno": "Kompas Tekno",
   "fortinet-psirt": "Fortinet PSIRT", msrc: "Microsoft MSRC", "cisco-psirt": "Cisco PSIRT",
+  signals: "Metasploit & nuclei", "epss-refresh": "EPSS (refresh harian)",
   // phase 2: bug bounty, jobs, business
   hackerone: "HackerOne", bugcrowd: "Bugcrowd", intigriti: "Intigriti", yeswehack: "YesWeHack",
   infosecwriteups: "InfoSec Write-ups", remoteok: "Remote OK", remotive: "Remotive", "hn-hiring": "HN Who's Hiring",

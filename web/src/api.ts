@@ -1,3 +1,4 @@
+import { demoApi, IS_DEMO } from "./demo";
 import { itemsParams } from "./filters";
 import type { Facets, Filters, Highlights, Item, Stats, WatchTerm } from "./types";
 
@@ -31,7 +32,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return resp.json() as Promise<T>;
 }
 
-export const api = {
+const liveApi = {
   items: (f: Filters, offset = 0) => req<{ items: Item[]; next_offset: number | null }>(`/items?${itemsParams(f, offset)}`),
   stats: () => req<Stats>("/stats"),
   highlights: () => req<Highlights>("/highlights"),
@@ -48,3 +49,5 @@ export const api = {
   delWatch: (id: number) => req(`/watchlist/${id}`, { method: "DELETE" }),
   testDigest: () => req<{ sent: boolean; reason?: string }>("/digest/test", { method: "POST" }),
 };
+
+export const api: typeof liveApi = IS_DEMO ? demoApi : liveApi;

@@ -7,11 +7,13 @@ import { KeyboardHelp } from "./components/KeyboardHelp";
 import { ItemCard } from "./components/ItemCard";
 import { SettingsSheet } from "./components/SettingsSheet";
 import { RightRail } from "./components/RightRail";
+import { DemoBanner } from "./components/DemoBanner";
 import { SetupScreen } from "./components/SetupScreen";
 import { NAV, Sidebar } from "./components/Sidebar";
 import { activeFilters, clearedFilters, parseFilters, serializeFilters } from "./filters";
 import { safeHref, sourceLabel } from "./format";
 import { keyAction, moveCursor } from "./keys";
+import { IS_DEMO } from "./demo";
 import { onNeedRefresh, updateSW } from "./pwa";
 import { isNewSince } from "./visit";
 import { previousVisit } from "./visitStore";
@@ -308,10 +310,11 @@ export default function App() {
       />
 
       <div className="lg:pl-64">
+        {IS_DEMO && <DemoBanner />}
         {/* Mobile header */}
         <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#0b1220]/90 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2 backdrop-blur sm:px-5 lg:hidden">
           <div className="flex items-center gap-2">
-            <img src="/favicon.svg" alt="" className="size-7" />
+            <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="size-7" />
             <h1 className="text-lg font-bold tracking-tight">
               Recon<span className="text-cyan-400">Feed</span>
             </h1>

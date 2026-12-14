@@ -20,8 +20,12 @@ CREATE TABLE IF NOT EXISTS items (
   event_end    TEXT,
   extra        TEXT NOT NULL DEFAULT '{}'  -- JSON object, source-specific
 );
-CREATE INDEX IF NOT EXISTS idx_items_cat_pub ON items(category, published_at DESC);
-CREATE INDEX IF NOT EXISTS idx_items_pub ON items(published_at DESC);
+-- Every list/stat query filters and sorts on coalesce(published_at, fetched_at); SQLite (and D1) use an
+-- index on that exact expression, so these turn full-table scans into range scans.
+DROP INDEX IF EXISTS idx_items_cat_pub;
+DROP INDEX IF EXISTS idx_items_pub;
+CREATE INDEX IF NOT EXISTS idx_items_cat_sort ON items(category, coalesce(published_at, fetched_at));
+CREATE INDEX IF NOT EXISTS idx_items_sort ON items(coalesce(published_at, fetched_at));
 CREATE INDEX IF NOT EXISTS idx_items_event ON items(event_start);
 
 CREATE VIRTUAL TABLE IF NOT EXISTS items_fts USING fts5(
@@ -52,6 +56,15 @@ CREATE TABLE IF NOT EXISTS watchlist (
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
 );
 
+-- Watchlist matches, materialized: written by the fetcher at ingest and by the Worker when a term is
+-- added (whole-word, case-insensitive match; see fetcher/reconfeed/watch.py and web/worker/watch.ts).
+CREATE TABLE IF NOT EXISTS item_watch (
+  item_id  TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+  watch_id INTEGER NOT NULL REFERENCES watchlist(id) ON DELETE CASCADE,
+  PRIMARY KEY (item_id, watch_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_item_watch_watch ON item_watch(watch_id);
+
 CREATE TABLE IF NOT EXISTS fetch_state (
   source        TEXT PRIMARY KEY,
   last_run      TEXT,
@@ -69,20 +82,21 @@ CREATE TABLE IF NOT EXISTS alert_state (
   updated_at TEXT NOT NULL
 );
 
--- Priority is computed at query time so watchlist edits apply instantly.
+-- Priority is computed at query time from the materialized matches, so weight edits apply instantly.
 DROP VIEW IF EXISTS v_items;
 CREATE VIEW v_items AS
 SELECT i.*,
   s.read_at, s.bookmarked_at,
-  (SELECT json_group_array(w.term) FROM watchlist w
-     WHERE instr(lower(i.title || ' ' || coalesce(i.summary,'') || ' ' || i.tags), lower(w.term)) > 0) AS watch_hits,
+  coalesce((SELECT json_group_array(w.term) FROM item_watch iw JOIN watchlist w ON w.id = iw.watch_id
+     WHERE iw.item_id = i.id), '[]') AS watch_hits,
   ( CASE i.category WHEN 'cve' THEN 10 WHEN 'news' THEN 5 ELSE 0 END
     + CASE WHEN i.cvss >= 9 THEN 40 WHEN i.cvss >= 7 THEN 15 ELSE 0 END
     + i.in_kev * 50
     + i.has_exploit * 20
     + CASE WHEN i.epss >= 0.5 THEN 20 WHEN i.epss >= 0.1 THEN 5 ELSE 0 END
-    + coalesce((SELECT max(w.weight) FROM watchlist w
-       WHERE instr(lower(i.title || ' ' || coalesce(i.summary,'') || ' ' || i.tags), lower(w.term)) > 0), 0)
+    + coalesce((SELECT max(w.weight) FROM item_watch iw JOIN watchlist w ON w.id = iw.watch_id
+       WHERE iw.item_id = i.id), 0)
   ) AS priority,
-  CASE WHEN i.in_kev = 1 OR i.cvss >= 9 THEN 1 ELSE 0 END AS is_critical
+  CASE WHEN i.in_kev = 1 OR i.cvss >= 9 THEN 1 ELSE 0 END AS is_critical,
+  EXISTS (SELECT 1 FROM item_watch iw WHERE iw.item_id = i.id) AS is_watched
 FROM items i LEFT JOIN item_state s ON s.item_id = i.id;

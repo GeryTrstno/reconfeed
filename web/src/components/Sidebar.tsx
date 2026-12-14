@@ -53,7 +53,7 @@ export function Sidebar({ f, stats, tags, unread, update, openSettings, openFilt
   return (
     <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-slate-800/80 bg-[#0a101d] lg:flex">
       <div className="flex items-center gap-2.5 px-5 pt-5 pb-4">
-        <img src="/favicon.svg" alt="" className="size-8" />
+        <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="size-8" />
         <div className="leading-tight">
           <h1 className="text-lg font-bold tracking-tight">
             Recon<span className="text-cyan-400">Feed</span>
