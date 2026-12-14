@@ -99,14 +99,15 @@ class Store:
             self.execute("INSERT OR IGNORE INTO watchlist (term, kind, weight) VALUES (?, ?, ?)",
                          [e["term"], e.get("kind", "keyword"), int(e.get("weight", 30))])
 
-    def prune(self, news_days: int = 180, cve_days: int = 365) -> None:
+    def prune(self, news_days: int = 180, cve_days: int = 365, job_days: int = 60) -> None:
         """Retention: drop old, non-bookmarked items to stay well inside D1 free limits."""
         self.execute(
             """DELETE FROM items WHERE id NOT IN (SELECT item_id FROM item_state WHERE bookmarked_at IS NOT NULL)
-               AND ((category IN ('news','biz') AND fetched_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?))
+               AND ((category IN ('news','biz','bounty') AND fetched_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?))
                  OR (category = 'cve' AND fetched_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?))
+                 OR (category = 'job' AND fetched_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?))
                  OR (category = 'event' AND event_end < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 days')))""",
-            [f"-{news_days} days", f"-{cve_days} days"],
+            [f"-{news_days} days", f"-{cve_days} days", f"-{job_days} days"],
         )
 
 

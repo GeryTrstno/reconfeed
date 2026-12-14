@@ -41,10 +41,14 @@ describe("formatDigest", () => {
 });
 
 describe("mixed feed", () => {
-  it("leaves events out of the 'all' feed but keeps them in bookmarks and their own tab", () => {
-    expect(buildItemsQuery({}).sql).toContain("category <> 'event'");
-    expect(buildItemsQuery({ bookmarked: true }).sql).not.toContain("category <> 'event'");
-    expect(buildItemsQuery({ category: "event" }).sql).not.toContain("category <> 'event'");
+  it("mixes only CVEs and news in the 'all' feed but keeps everything in bookmarks and own tabs", () => {
+    expect(buildItemsQuery({}).sql).toContain("category IN ('cve', 'news')");
+    expect(buildItemsQuery({ bookmarked: true }).sql).not.toContain("category IN (");
+    for (const category of ["event", "biz", "bounty", "job"]) {
+      const { sql, params } = buildItemsQuery({ category });
+      expect(sql).toContain("category = ?");
+      expect(params[0]).toBe(category);
+    }
   });
 });
 

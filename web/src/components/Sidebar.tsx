@@ -1,4 +1,4 @@
-import { Bookmark, Flag, SlidersHorizontal, LayoutGrid, Newspaper, Settings, ShieldAlert, Star, CircleDot, Flame, type LucideIcon } from "lucide-react";
+import { Bookmark, Briefcase, Bug, Flag, SlidersHorizontal, TrendingUp, LayoutGrid, Newspaper, Settings, ShieldAlert, Star, CircleDot, Flame, type LucideIcon } from "lucide-react";
 import { relTime } from "../format";
 import type { Filters, Stats } from "../types";
 
@@ -6,6 +6,9 @@ export const NAV: { key: Filters["tab"]; label: string; icon: LucideIcon }[] = [
   { key: "all", label: "Semua", icon: LayoutGrid },
   { key: "cve", label: "CVE & Advisory", icon: ShieldAlert },
   { key: "news", label: "Berita", icon: Newspaper },
+  { key: "bounty", label: "Bug Bounty", icon: Bug },
+  { key: "job", label: "Lowongan", icon: Briefcase },
+  { key: "biz", label: "Bisnis", icon: TrendingUp },
   { key: "event", label: "Event & CTF", icon: Flag },
   { key: "bookmarks", label: "Bookmark", icon: Bookmark },
 ];

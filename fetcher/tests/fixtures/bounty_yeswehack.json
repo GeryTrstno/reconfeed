@@ -1,0 +1,33 @@
+[
+ {
+  "id": "outscale",
+  "name": "3DS OUTSCALE",
+  "public": true,
+  "disabled": false,
+  "managed": null,
+  "min_bounty": 50,
+  "max_bounty": 5000,
+  "targets": {
+   "in_scope": [
+    {
+     "target": "https://cockpit-eu-west-2.outscale.com/",
+     "type": "web-application"
+    },
+    {
+     "target": "https://fcu.eu-west-2.outscale.com",
+     "type": "api"
+    },
+    {
+     "target": "https://lbu.eu-west-2.outscale.com",
+     "type": "api"
+    }
+   ],
+   "out_of_scope": [
+    {
+     "target": "Any resource created or accessed with the Outscale Cloud, on all regions - except the ones created by the Hunter",
+     "type": "other"
+    }
+   ]
+  }
+ }
+]

@@ -1,6 +1,8 @@
+/// <reference types="node" />
 // Runs the generated SQL against the real schema in SQLite (D1 is SQLite), so filters are
 // checked end to end rather than by string matching.
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { beforeAll, describe, expect, it } from "vitest";
 import { buildItemsQuery, type ItemQuery } from "../worker/query";
@@ -10,7 +12,8 @@ const iso = (daysAgo: number) => new Date(Date.now() - daysAgo * 86400_000).toIS
 
 beforeAll(() => {
   db = new DatabaseSync(":memory:");
-  db.exec(readFileSync(new URL("../../db/schema.sql", import.meta.url), "utf8"));
+  // vitest runs from web/ (package.json), like the db:local script
+  db.exec(readFileSync(resolve(process.cwd(), "../db/schema.sql"), "utf8"));
   const ins = db.prepare(
     `INSERT INTO items (id, category, source, title, published_at, fetched_at, tags, severity, cvss, epss, in_kev, has_exploit)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

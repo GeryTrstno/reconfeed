@@ -74,4 +74,5 @@ export interface Highlights {
   critical: Item[];
   events: Item[];
   watch: Item[];
+  bounty?: Item[];
 }

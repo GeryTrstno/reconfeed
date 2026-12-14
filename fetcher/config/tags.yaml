@@ -21,3 +21,10 @@ network: [fortinet, fortigate, fortios, palo alto, pan-os, cisco, ivanti, citrix
 ai: [llm, ai model, chatgpt, prompt injection, generative ai, kecerdasan buatan]
 indonesia: [indonesia, bssn, kominfo, komdigi, jakarta]
 ctf: [ctf, capture the flag]
+# --- business & finance (tab "Bisnis")
+funding: [pendanaan, funding round, series a, series b, series c, seed round, raises]
+ipo: [ipo, initial public offering, penawaran umum perdana]
+saham: [ihsg, saham, bursa efek, bei, idx composite]
+crypto: [bitcoin, kripto, crypto, cryptocurrency, ethereum, aset kripto]
+acquisition: [acquisition, akuisisi, merger, acquires, mengakuisisi]
+layoff: [layoff, layoffs, phk, pemutusan hubungan kerja]

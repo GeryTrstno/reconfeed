@@ -2,6 +2,9 @@
 export const ISO_NOW = "strftime('%Y-%m-%dT%H:%M:%SZ','now')";
 export const CATEGORIES = ["cve", "news", "event", "biz", "bounty", "job"] as const;
 
+/** What the "Semua" tab mixes: security intel. Business, bug bounty, jobs and events have their own tabs
+ *  (they are high-volume or not dated by publication, and would drown out CVEs and security news). */
+export const MIXED_FEED = ["cve", "news"] as const;
 export const SEVERITIES = ["critical", "high", "medium", "low"] as const;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -64,9 +67,7 @@ export function buildItemsQuery(q: ItemQuery): { sql: string; params: unknown[] 
     where.push("category = ?");
     params.push(q.category);
   } else if (!q.bookmarked) {
-    // Events are dated by when they start, not when they were published, so they would swamp the
-    // mixed feed. They live in their own tab and in the "upcoming CTF" panel instead.
-    where.push("category <> 'event'");
+    where.push(`category IN (${MIXED_FEED.map((c) => `'${c}'`).join(", ")})`);
   }
   if (isEvents) {
     where.push(`coalesce(event_end, event_start) >= ${ISO_NOW}`);

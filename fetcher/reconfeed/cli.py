@@ -98,7 +98,8 @@ def run(store: Store, config: dict, only: set[str] | None = None, client: Polite
     recent_exploit_cves = {c for it in collected if it.source == "exploit-db" for c in it.extra.get("cves", [])}
     if recent_exploit_cves:
         store.flag_exploits(recent_exploit_cves)
-    store.prune(settings.get("retention_news_days", 180), settings.get("retention_cve_days", 365))
+    store.prune(settings.get("retention_news_days", 180), settings.get("retention_cve_days", 365),
+                settings.get("retention_job_days", 60))
     report["upserted"] = str(n)
     return report
 

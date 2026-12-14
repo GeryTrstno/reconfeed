@@ -112,8 +112,11 @@ export default function App() {
     api.setBookmark(item.id, on).catch(() => patchItem(item.id, { bookmarked_at: item.bookmarked_at }));
   };
 
+  // "Semua" mixes only CVEs and security news (see MIXED_FEED in worker/query.ts), so count only those.
   const unread = (cat?: string) =>
-    stats?.categories.filter((c) => !cat || c.category === cat).reduce((n, c) => n + (c.unread ?? 0), 0) ?? 0;
+    stats?.categories
+      .filter((c) => (cat ? c.category === cat : c.category === "cve" || c.category === "news"))
+      .reduce((n, c) => n + (c.unread ?? 0), 0) ?? 0;
 
   const refresh = () => {
     load(f);
@@ -121,7 +124,7 @@ export default function App() {
     api.highlights().then(setHighlights).catch(() => undefined);
   };
   const markAllRead = async () => {
-    await api.readAll(f.tab !== "all" && f.tab !== "bookmarks" ? f.tab : undefined);
+    await api.readAll(f.tab === "all" ? "cve,news" : f.tab !== "bookmarks" ? f.tab : undefined);
     setItems((xs) => xs.map((x) => ({ ...x, read_at: x.read_at ?? new Date().toISOString() })));
     loadStats();
   };

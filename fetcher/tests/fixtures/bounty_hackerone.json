@@ -1,0 +1,99 @@
+[
+ {
+  "allows_bounty_splitting": false,
+  "average_time_to_bounty_awarded": null,
+  "average_time_to_first_program_response": 0.0,
+  "average_time_to_report_resolved": null,
+  "handle": "verisk_vdp",
+  "id": 0,
+  "managed_program": true,
+  "name": "Verisk VDP",
+  "offers_bounties": false,
+  "offers_swag": false,
+  "response_efficiency_percentage": 77,
+  "submission_state": "open",
+  "url": "https://hackerone.com/verisk_vdp",
+  "website": "http://verisk.com",
+  "targets": {
+   "in_scope": [
+    {
+     "asset_identifier": "*.iso.com",
+     "asset_type": "WILDCARD",
+     "availability_requirement": null,
+     "confidentiality_requirement": null,
+     "eligible_for_bounty": false,
+     "eligible_for_submission": true,
+     "instruction": "",
+     "integrity_requirement": null,
+     "max_severity": "critical"
+    },
+    {
+     "asset_identifier": "*.verisk.com",
+     "asset_type": "WILDCARD",
+     "availability_requirement": null,
+     "confidentiality_requirement": null,
+     "eligible_for_bounty": false,
+     "eligible_for_submission": true,
+     "instruction": "",
+     "integrity_requirement": null,
+     "max_severity": "critical"
+    }
+   ],
+   "out_of_scope": []
+  }
+ },
+ {
+  "allows_bounty_splitting": false,
+  "average_time_to_bounty_awarded": null,
+  "average_time_to_first_program_response": null,
+  "average_time_to_report_resolved": null,
+  "handle": "gcash_vdp",
+  "id": 0,
+  "managed_program": false,
+  "name": "GCash Vulnerability Disclosure",
+  "offers_bounties": false,
+  "offers_swag": false,
+  "response_efficiency_percentage": null,
+  "submission_state": "open",
+  "url": "https://hackerone.com/gcash_vdp",
+  "website": "https://gcash.com/",
+  "targets": {
+   "in_scope": [
+    {
+     "asset_identifier": "GCash",
+     "asset_type": "APPLE_STORE_APP_ID",
+     "availability_requirement": "high",
+     "confidentiality_requirement": "high",
+     "eligible_for_bounty": false,
+     "eligible_for_submission": true,
+     "instruction": "App Store ID: id520020791",
+     "integrity_requirement": "high",
+     "max_severity": "critical"
+    },
+    {
+     "asset_identifier": "GCash",
+     "asset_type": "GOOGLE_PLAY_APP_ID",
+     "availability_requirement": "high",
+     "confidentiality_requirement": "high",
+     "eligible_for_bounty": false,
+     "eligible_for_submission": true,
+     "instruction": "Play Store ID: com.globe.gcash.android",
+     "integrity_requirement": "high",
+     "max_severity": "critical"
+    },
+    {
+     "asset_identifier": "GCash Pera Outlet Plus",
+     "asset_type": "GOOGLE_PLAY_APP_ID",
+     "availability_requirement": "high",
+     "confidentiality_requirement": "high",
+     "eligible_for_bounty": false,
+     "eligible_for_submission": true,
+     "instruction": "Play Store ID: com.vj.gcashperaoutlet",
+     "integrity_requirement": "high",
+     "max_severity": "critical"
+    }
+   ],
+   "out_of_scope": []
+  }
+ }
+]

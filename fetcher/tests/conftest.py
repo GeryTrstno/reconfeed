@@ -20,6 +20,8 @@ ROUTES = {
     "gitlab.com": ("exploits.csv", "text/csv"),
     "news.example.com": ("feed.xml", "application/rss+xml"),
     "ctftime.org": ("ctftime.json", "application/json"),
+    "remoteok.com": ("remoteok.json", "application/json"),
+    "remotive.com": ("remotive.json", "application/json"),
 }
 
 
@@ -31,6 +33,12 @@ def handler(request: httpx.Request) -> httpx.Response:
         cves = request.url.params["cve"].split(",")
         return httpx.Response(200, json={"data": [{"cve": c, "epss": "0.91" if c == "CVE-2026-1111" else "0.01"}
                                                   for c in cves]})
+    if host == "raw.githubusercontent.com":  # bounty-targets-data
+        platform = request.url.path.rsplit("/", 1)[-1].removesuffix("_data.json")
+        return httpx.Response(200, content=fixture_bytes(f"bounty_{platform}.json"))
+    if host == "hn.algolia.com":
+        name = "hn_stories.json" if "author_whoishiring" in request.url.params["tags"] else "hn_comments.json"
+        return httpx.Response(200, content=fixture_bytes(name))
     name, ctype = ROUTES[host]
     return httpx.Response(200, content=fixture_bytes(name), headers={"content-type": ctype, "ETag": '"v1"'})
 

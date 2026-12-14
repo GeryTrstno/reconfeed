@@ -3,7 +3,7 @@ import { secureHeaders } from "hono/secure-headers";
 import { accessAuth } from "./auth";
 import { sendDigest } from "./digest";
 import type { Env } from "./env";
-import { buildItemsQuery, ISO_NOW, type ItemQuery } from "./query";
+import { buildItemsQuery, CATEGORIES, ISO_NOW, type ItemQuery } from "./query";
 
 const app = new Hono<{ Bindings: Env }>().basePath("/api");
 
@@ -22,7 +22,7 @@ app.use("*", async (c, next) => {
 const flag = (v: string | undefined) => v === "1" || v === "true";
 const list = (v: string | undefined) => (v ? v.slice(0, 1000).split(",") : undefined);
 const num = (v: string | undefined) => (v != null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : undefined);
-const ID_RE = /^(cve|news|ctf|ghsa|edb):[\w.:-]{1,80}$/;
+const ID_RE = /^(cve|news|ctf|ghsa|edb|bounty|job):[\w.:-]{1,120}$/;
 
 function parseItem(row: Record<string, unknown>) {
   return {
@@ -89,7 +89,7 @@ app.get("/stats", async (c) => {
 app.get("/highlights", async (c) => {
   const db = c.env.DB;
   const cols = "id, category, source, title, url, cvss, epss, in_kev, has_exploit, event_start, event_end, extra, watch_hits, priority";
-  const [crit, events, watch] = await db.batch<Record<string, unknown>>([
+  const [crit, events, watch, bounty] = await db.batch<Record<string, unknown>>([
     db.prepare(`SELECT ${cols} FROM v_items WHERE category = 'cve' AND is_critical = 1
       AND coalesce(published_at, fetched_at) >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 days')
       ORDER BY priority DESC, coalesce(published_at, fetched_at) DESC LIMIT 6`),
@@ -98,11 +98,15 @@ app.get("/highlights", async (c) => {
     db.prepare(`SELECT ${cols} FROM v_items WHERE watch_hits <> '[]' AND category <> 'event'
       AND coalesce(published_at, fetched_at) >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 days')
       ORDER BY priority DESC LIMIT 6`),
+    db.prepare(`SELECT ${cols} FROM v_items WHERE category = 'bounty' AND json_extract(extra, '$.kind') = 'new'
+      AND coalesce(published_at, fetched_at) >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-7 days')
+      ORDER BY coalesce(published_at, fetched_at) DESC LIMIT 5`),
   ]);
   return c.json({
     critical: crit.results.map(parseItem),
     events: events.results.map(parseItem),
     watch: watch.results.map(parseItem),
+    bounty: bounty.results.map(parseItem),
   });
 });
 
@@ -142,13 +146,14 @@ app.put("/items/:id/bookmark", setState("bookmarked_at", true));
 app.delete("/items/:id/bookmark", setState("bookmarked_at", false));
 
 app.post("/items/read-all", async (c) => {
-  const category = c.req.query("category");
+  // category: one or more (comma-separated) known categories; absent = everything.
+  const cats = (c.req.query("category") ?? "").split(",").filter((x) => (CATEGORIES as readonly string[]).includes(x));
   await c.env.DB.prepare(
     `INSERT INTO item_state (item_id, read_at)
-     SELECT id, ${ISO_NOW} FROM items WHERE (?1 IS NULL OR category = ?1)
+     SELECT id, ${ISO_NOW} FROM items WHERE (?1 IS NULL OR category IN (SELECT value FROM json_each(?1)))
        AND coalesce(published_at, fetched_at) >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-30 days')
      ON CONFLICT(item_id) DO UPDATE SET read_at = coalesce(item_state.read_at, excluded.read_at)`,
-  ).bind(category ?? null).run();
+  ).bind(cats.length ? JSON.stringify(cats) : null).run();
   return c.json({ ok: true });
 });
 
