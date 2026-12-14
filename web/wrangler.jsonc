@@ -21,12 +21,14 @@
       "database_id": "REPLACE_WITH_D1_DATABASE_ID"
     }
   ],
-  // Daily digest at 07:00 WIB (00:00 UTC)
-  "triggers": { "crons": ["0 0 * * *"] },
+  // 00:00 UTC (07:00 WIB): daily Telegram digest.
+  // Every 2 h: start the GitHub fetch workflow (GitHub's own cron drops runs) and check source health.
+  "triggers": { "crons": ["0 0 * * *", "17 */2 * * *"] },
   "vars": {
     "ACCESS_TEAM_DOMAIN": "REPLACE.cloudflareaccess.com",
     "ACCESS_AUD": "REPLACE_WITH_ACCESS_AUD",
-    "APP_URL": "https://reconfeed.example.com"
+    "APP_URL": "https://reconfeed.example.com",
+    "GH_REPO": "REPLACE_WITH_GH_REPO"
   },
   "observability": { "enabled": true }
 }
