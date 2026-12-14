@@ -10,6 +10,8 @@ Runs entirely on free tiers: **GitHub Actions + Cloudflare Workers + D1 + Access
 
 [![ci](https://github.com/GeryTrstno/reconfeed/actions/workflows/ci.yml/badge.svg)](https://github.com/GeryTrstno/reconfeed/actions/workflows/ci.yml)
 [![fetch](https://github.com/GeryTrstno/reconfeed/actions/workflows/fetch.yml/badge.svg)](https://github.com/GeryTrstno/reconfeed/actions/workflows/fetch.yml)
+[![security](https://github.com/GeryTrstno/reconfeed/actions/workflows/security.yml/badge.svg)](https://github.com/GeryTrstno/reconfeed/actions/workflows/security.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/GeryTrstno/reconfeed/badge)](https://scorecard.dev/viewer/?uri=github.com/GeryTrstno/reconfeed)
 
 <img src="docs/screenshots/desktop.png" width="68%" alt="Desktop view" />&nbsp;<img src="docs/screenshots/mobile.png" width="24%" alt="Mobile view" />
 
@@ -36,7 +38,8 @@ As an offensive security engineer (web, mobile, and infra VAPT), I need to know 
 - **Read/unread, bookmarks**, "mark all read", and source health status.
 - **Highlights panel** on wide screens: critical CVEs, upcoming CTFs, and watchlist hits at a glance.
 - **PWA**: installable on Android and iOS, dark UI, offline view of the last loaded feed. UI in Bahasa Indonesia.
-- **Daily digest** to Telegram via a Worker Cron Trigger.
+- **Daily digest** to Telegram via a Worker Cron Trigger, plus **source health alerts** when a source keeps failing or fetching stops.
+- **Security-assessed**: white-box + black-box self-assessment with every finding fixed. See [docs/security-assessment.md](docs/security-assessment.md).
 
 ## Data sources
 
@@ -70,7 +73,7 @@ All sources are configured in [`fetcher/config/sources.yaml`](fetcher/config/sou
 
 ```mermaid
 flowchart LR
-  subgraph GH[GitHub Actions · cron every 2h]
+  subgraph GH[GitHub Actions · fetch workflow]
     F[Python fetchers<br/>NVD · KEV · GHSA · Exploit-DB · EPSS<br/>RSS · CTFtime]
     F --> N[normalize → dedup → merge per CVE → auto-tag]
   end
@@ -78,10 +81,11 @@ flowchart LR
   subgraph CF[Cloudflare]
     ACC[Cloudflare Access<br/>email OTP / GitHub SSO] --> W[Worker · Hono API<br/>+ static assets PWA]
     W <--> DB
-    CRON[Cron 00:00 UTC] --> W
+    CRON[Cron Triggers<br/>digest 00:00 UTC · ops every 2h] --> W
   end
+  W -- workflow_dispatch every 2h --> F
   U[Phone / laptop] --> ACC
-  W -- daily digest --> TG[Telegram]
+  W -- daily digest + health alerts --> TG[Telegram]
 ```
 
 **Design decisions**
@@ -89,6 +93,7 @@ flowchart LR
 | Decision | Why |
 |---|---|
 | Heavy fetching in **GitHub Actions**, not in the Worker | Parsing NVD JSON and a 10 MB Exploit-DB CSV would blow the Workers Free 10 ms CPU limit. Actions is free for public repos and has a proper Python runtime. |
+| Fetch started by the **Worker's cron**, not GitHub's `schedule` | GitHub's scheduled trigger is best effort: in practice it ran 3 of ~23 expected 2-hourly runs over two days. Cloudflare Cron Triggers are reliable, so the Worker calls `workflow_dispatch` every 2 h and checks source health in the same tick. A 6-hourly GitHub schedule stays as fallback. |
 | **D1** (SQLite) | Free tier (5M rows read and 100k rows written per day, 5 GB) is far above what this needs. FTS5 gives search for free, and the same `schema.sql` runs locally in tests. |
 | Priority as a **SQL view** | Watchlist changes re-rank everything instantly without re-ingesting. |
 | **Cloudflare Access** in front, plus **JWT verification in the API** | Zero auth code to maintain, MFA-capable login, and defense in depth: the API rejects requests without a valid Access JWT (issuer + audience checked against Access JWKS), so a direct `*.workers.dev` hit or a misrouted path cannot bypass auth. |
@@ -100,8 +105,10 @@ flowchart LR
 - **Injection**: all SQL is parameterized. Search input is reduced to quoted FTS5 tokens, so FTS operators can't be injected. Item IDs are validated against an allow-list regex. Tests cover this.
 - **XSS**: React escapes all feed content, and summaries are stripped to plain text at ingest. Telegram digest text is HTML-escaped (tested). External links use `rel="noopener noreferrer"`.
 - **Secrets**: Cloudflare token (D1 edit scope only), NVD key, and Telegram token live in GitHub Secrets / Worker secrets, never in the repo.
-- **CI hardening**: least-privilege `permissions: contents: read`. The `workflow_dispatch` input goes through an env var and is regex-validated, never interpolated into the shell (avoids Actions script injection).
-- **Headers**: `hono/secure-headers` on the API, plus `Cache-Control: no-store`.
+- **CSRF**: state-changing routes require a custom `X-ReconFeed` header on top of Access's SameSite cookie, so cross-site requests can't write without a CORS preflight the API never grants.
+- **Supply chain & CI**: least-privilege `permissions`, every action pinned to a commit SHA, `persist-credentials: false`, Dependabot for pip/npm/actions, CodeQL (`security-extended`), gitleaks over the full history, and OpenSSF Scorecard. The `workflow_dispatch` input goes through an env var and is regex-validated, never interpolated into the shell. The Worker's dispatch token is a fine-grained PAT limited to this repo and *Actions: write*.
+- **Headers**: strict CSP, `frame-ancestors 'none'`, HSTS and nosniff on the PWA (`web/public/_headers`); `hono/secure-headers`, `default-src 'none'` and `Cache-Control: no-store` on the API.
+- **Assessment**: findings, fixes and what was not covered are in [docs/security-assessment.md](docs/security-assessment.md). Report issues via [SECURITY.md](SECURITY.md).
 
 ## Repository layout
 
@@ -152,8 +159,9 @@ Everything deploys from GitHub Actions; no local tooling needed. The live instan
 4. *(Optional, recommended)* add the **repository variable** `CUSTOM_DOMAIN`, e.g. `feed.example.com` (the zone must be on Cloudflare and the hostname must not have an existing CNAME). The Worker is then served only there: `workers.dev` and preview URLs are switched off, and any previously attached custom domain is detached automatically. When renaming, update the Access application's domain **first**, then the variable.
 5. Run **Actions → deploy → Run workflow**. It applies `db/schema.sql`, seeds the default watchlist, and deploys the Worker (Cloudflare creates the DNS record and TLS certificate for the custom domain).
 6. **Cloudflare Access** (*Zero Trust → Access → Applications → Add → Self-hosted*): protect the app hostname, allow only your email (one-time PIN or GitHub login). Open the app: it shows a setup screen with your `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`. Add both as **repository variables**. `APP_URL` defaults to `https://$CUSTOM_DOMAIN`. Re-run **deploy**. Until Access is configured, the API refuses every request (fail closed).
-7. Run **Actions → fetch → Run workflow** once. After that it runs every 2 hours.
-8. **Telegram digest (optional)**: create a bot with @BotFather, send it a message, get your chat id, add secrets `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`, and re-run **deploy**. Test from *Pengaturan → Kirim digest sekarang*.
+7. Run **Actions → fetch → Run workflow** once.
+8. **Reliable 2-hourly fetch (recommended)**: create a fine-grained personal access token (GitHub → *Settings → Developer settings → Fine-grained tokens*) with access to **only this repository** and the permission **Actions: Read and write**. Add it as the secret `GH_DISPATCH_TOKEN` and re-run **deploy**. The Worker then starts the fetch workflow every 2 hours. Without it, only GitHub's best-effort 6-hourly schedule runs.
+9. **Telegram digest and alerts (optional)**: create a bot with @BotFather, send it a message, get your chat id, add secrets `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`, and re-run **deploy**. Test from *Pengaturan → Kirim digest sekarang*. The same chat also gets an alert when a source has not succeeded for 6 hours (`STALE_HOURS`) or fetching stops, and a note when it recovers.
 
 <details><summary>Deploy from your machine instead</summary>
 
@@ -182,6 +190,7 @@ npm run deploy
 - [x] Phase 2: business & finance feed, bug bounty program launches and scope changes, security job postings
 - [x] Advanced filters (severity, CVSS, EPSS, KEV, exploit, source, tags, date range)
 - [ ] Indonesian IT events (BSSN, community calendars)
+- [x] Reliability & supply-chain hardening: Worker-dispatched fetch, source health alerts, pinned actions, CodeQL, gitleaks, Scorecard
 - [ ] AI summaries (Claude Haiku) for long advisories, plus an email digest
 - [ ] Cross-outlet news clustering (same story, multiple sources)
 
