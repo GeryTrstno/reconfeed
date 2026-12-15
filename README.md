@@ -36,7 +36,7 @@ As an offensive security engineer (web, mobile, and infra VAPT), I need to know 
 - **CTF events**: upcoming events from CTFtime, with WIB times, format, duration, and weight.
 - **Bug bounty**: new public programs and in-scope changes (added/removed targets) on HackerOne, Bugcrowd, Intigriti, and YesWeHack, plus bug bounty write-ups.
 - **Security jobs**: pentest, red team, AppSec, cloud security, SOC/DFIR roles from Remote OK, Remotive, and the monthly HN "Who is hiring?" thread, with salary and location.
-- **Business & finance**: Indonesian markets and economy (CNBC Indonesia, Katadata, detikFinance) and Southeast Asian startups (Tech in Asia).
+- **Business & finance**: Indonesian markets and economy (CNBC Indonesia, Katadata, detikFinance) and Southeast Asian startups (e27).
 - **Auto-tagging** (RCE, SQLi, SSRF, auth bypass, ransomware, supply chain, Android/iOS, funding, IPO, …) and full-text search (SQLite FTS5).
 - **Advanced filters**: severity, CVSS range, EPSS minimum, CISA KEV, public exploit, source, tags (any of), and a custom date range (WIB). Active filters show as removable chips and live in the URL, so a filtered view can be bookmarked.
 - **Read/unread, bookmarks**, "mark all read", and source health status.
@@ -69,7 +69,7 @@ Every item comes from an official API, a published data file, or a site's own RS
 | **Remote OK API** | `remoteok.com/api?tags=security` | Remote security jobs (filtered to security roles). Each item links back to Remote OK, per its API terms. | None | Every 2 h |
 | **Remotive API** | `remotive.com/api/remote-jobs?search=security` | Remote security jobs. Links back to Remotive; called at most every 8 h as Remotive asks. | None | Every 8 h |
 | **HN Algolia API** | `hn.algolia.com/api/v1/search_by_date` | Security roles from the current "Ask HN: Who is hiring?" thread (headline must name a security role) | None | Every 6 h |
-| **RSS: business & finance** | CNBC Indonesia `cnbcindonesia.com/{market,news,tech}/rss` · Katadata `katadata.co.id/rss` · detikFinance `finance.detik.com/rss` · Tech in Asia `techinasia.com/feed` | Markets, economy, funding, startups | None | Every 2 h |
+| **RSS: business & finance** | CNBC Indonesia `cnbcindonesia.com/{market,news,tech}/rss` · Katadata `katadata.co.id/rss` · detikFinance `finance.detik.com/rss` · e27 `e27.co/index_wp.php/feed/` | Markets, economy, funding, startups | None | Every 2 h |
 
 Kontan and Bisnis.com are listed but disabled: their feeds answer automated clients with HTTP 403 or a Cloudflare challenge.
 

@@ -7,12 +7,17 @@ import re
 from datetime import UTC, datetime, timedelta
 
 import feedparser
+import httpx
 
 from ..models import Item, canonical_url, clean_text, iso, short_hash
 from . import Context
 
 log = logging.getLogger(__name__)
 CVE_RE = re.compile(r"CVE-\d{4}-\d{4,}", re.I)
+# Transient network errors (TLS handshake/read timeouts, resets) are only reported once a feed has
+# failed this many runs in a row. detik.com hosts time out a TLS handshake now and then from GitHub's
+# runners (3 of 14 runs, Dec 2026) and recover on the next one; without this every such run is "partial".
+FAIL_GRACE = 3
 CVSS_RE = re.compile(r"CVSS(?:v?3(?:\.\d)?)?\s*(?:Base\s*)?Score\s*:?\s*(\d{1,2}(?:\.\d)?)", re.I)
 
 
@@ -85,15 +90,21 @@ def fetch(ctx: Context) -> list[Item]:
         try:
             resp = ctx.client.get(feed["url"], headers=headers, check_robots=True)
             if resp.status_code == 304:
+                st.update(error=None, fails=0)
                 continue
             resp.raise_for_status()
             items = parse_feed(resp.content, feed, since)
         except Exception as exc:  # one broken feed must not stop the rest
+            fails = st["fails"] = st.get("fails", 0) + 1
+            st["error"] = str(exc)[:200]
+            if isinstance(exc, httpx.TransportError) and fails < FAIL_GRACE:
+                log.warning("rss %s failed (%d/%d in a row, transient): %s", feed["name"], fails, FAIL_GRACE, exc)
+                continue
             log.warning("rss %s failed: %s", feed["name"], exc)
             errors.append(f"{feed['name']}: {exc}")
-            st["error"] = str(exc)[:200]
             continue
-        st.update(etag=resp.headers.get("ETag"), last_modified=resp.headers.get("Last-Modified"), error=None)
+        st.update(etag=resp.headers.get("ETag"), last_modified=resp.headers.get("Last-Modified"), error=None,
+                  fails=0)
         log.info("rss %s: %d items", feed["name"], len(items))
         out += items
     ctx.state["_errors"] = errors
