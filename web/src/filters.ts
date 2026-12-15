@@ -92,13 +92,26 @@ export function itemsParams(f: Filters, offset = 0): string {
   if (f.watch) p.set("watch", "1");
   if (f.unread) p.set("unread", "1");
   p.set("sort", f.sort);
-  if (f.from || f.to) {
-    if (f.from) p.set("from", f.from);
-    if (f.to) p.set("to", f.to);
-  } else {
-    p.set("days", String(f.days));
-  }
+  windowParams(f, p);
   if (offset) p.set("offset", String(offset));
+  return p.toString();
+}
+
+export type TimeWindow = Pick<Filters, "days" | "from" | "to">;
+
+function windowParams(w: TimeWindow, p: URLSearchParams) {
+  if (w.from || w.to) {
+    if (w.from) p.set("from", w.from);
+    if (w.to) p.set("to", w.to);
+  } else {
+    p.set("days", String(w.days));
+  }
+}
+
+/** Query for /stats: only the time window, so the badges count what the list would show for each category. */
+export function statsParams(w: TimeWindow): string {
+  const p = new URLSearchParams();
+  windowParams(w, p);
   return p.toString();
 }
 

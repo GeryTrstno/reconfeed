@@ -116,6 +116,14 @@ describe("aggregates", () => {
     const s = stats(items, [], NOW);
     expect(s.critical_24h).toBe(1);
     expect(s.categories.find((c) => c.category === "cve")).toMatchObject({ total: 3, unread: 3 }); // cve:D is 20 days old
+    // Counts follow the list's time window, so a badge matches what the tab shows.
+    for (const days of [1, 7, 30]) {
+      const w = { days, from: "", to: "" };
+      for (const tab of ["cve", "news", "job", "event"] as const) {
+        const n = stats(items, [], NOW, w).categories.find((c) => c.category === tab)?.total ?? 0;
+        expect(n).toBe(queryItems(items, { ...DEFAULT_FILTERS, tab, days }, NOW).items.length);
+      }
+    }
     const h = highlights(items, NOW);
     expect(h.critical.map((i) => i.id)).toEqual(["cve:A"]);
     expect(h.events.map((i) => i.id)).toEqual(["ctf:H"]);

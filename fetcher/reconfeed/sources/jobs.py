@@ -8,6 +8,7 @@ Every listing links to the original posting; nothing is re-published elsewhere.
 """
 from __future__ import annotations
 
+import html
 import logging
 import re
 from datetime import UTC, datetime, timedelta
@@ -58,6 +59,10 @@ def _salary(lo, hi, text: str | None = None) -> str | None:
 
 def _job(src: str, jid, title: str, company: str | None, url: str | None, published: datetime | None,
          location: str | None, salary: str | None, description: str | None, tags: list[str], extra: dict) -> Item:
+    # Job board APIs return titles/companies with HTML entities ("R&amp;D"); store plain text.
+    title = html.unescape(title)
+    company = html.unescape(company) if company else company
+    location = html.unescape(location) if location else location
     head = " · ".join(x for x in (company, location, salary) if x)
     body = clean_text(description, 300)
     return Item(

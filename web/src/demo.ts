@@ -3,6 +3,7 @@
 // live only in this tab's memory.
 import { decorate, facets, highlights, queryItems, stats, topTags, type LocalState, type Snapshot } from "./demoQuery";
 import type { Facets, Filters, Highlights, Item, Stats, WatchTerm } from "./types";
+import type { TimeWindow } from "./filters";
 
 export const IS_DEMO = import.meta.env.VITE_DEMO === "1";
 
@@ -42,9 +43,9 @@ export const demoApi = {
     const { items, now } = await view();
     return queryItems(items, f, now, offset);
   },
-  stats: async (): Promise<Stats> => {
+  stats: async (w: TimeWindow): Promise<Stats> => {
     const { s, items, now } = await view();
-    return stats(items, s.sources, now);
+    return stats(items, s.sources, now, w);
   },
   highlights: async (): Promise<Highlights> => {
     const { items, now } = await view();

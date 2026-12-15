@@ -3,6 +3,7 @@
 // expectations as the SQL in worker/query.ts and worker/index.ts.
 import type { Facets, Filters, Highlights, Item, Stats, WatchTerm } from "./types";
 import { termPattern, watchText } from "./watchMatch";
+import type { TimeWindow } from "./filters";
 
 export type RawItem = Omit<Item, "read_at" | "bookmarked_at" | "watch_hits" | "priority" | "is_critical">;
 
@@ -106,11 +107,17 @@ export function queryItems(items: Item[], f: Filters, now: Date, offset = 0): { 
 const within = (i: Item, now: number, days: number) => sortAt(i) >= now - days * DAY;
 const upcoming = (i: Item, now: number) => i.category === "event" && Date.parse(i.event_end ?? i.event_start ?? "") >= now;
 
-export function stats(items: Item[], sources: Stats["sources"], now: Date): Stats {
+/** True when a non-event item falls in the list's time window (same rules as queryItems). */
+const inWindow = (i: Item, t: number, w: TimeWindow) =>
+  w.from || w.to
+    ? !(w.from && sortAt(i) < wibDay(w.from)) && !(w.to && sortAt(i) >= wibDay(w.to) + DAY)
+    : sortAt(i) >= t - w.days * DAY;
+
+export function stats(items: Item[], sources: Stats["sources"], now: Date, w: TimeWindow = { days: 14, from: "", to: "" }): Stats {
   const t = now.getTime();
   const cats = new Map<string, { category: Item["category"]; total: number; unread: number }>();
   for (const i of items) {
-    if (!within(i, t, 14) && !upcoming(i, t)) continue;
+    if (i.category === "event" ? !upcoming(i, t) : !inWindow(i, t, w)) continue;
     const c = cats.get(i.category) ?? { category: i.category, total: 0, unread: 0 };
     c.total++;
     if (!i.read_at) c.unread++;

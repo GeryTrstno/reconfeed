@@ -9,7 +9,7 @@ import { SettingsSheet } from "./components/SettingsSheet";
 import { RightRail } from "./components/RightRail";
 import { DemoBanner } from "./components/DemoBanner";
 import { SetupScreen } from "./components/SetupScreen";
-import { NAV, Sidebar } from "./components/Sidebar";
+import { CountBadge, NAV, Sidebar } from "./components/Sidebar";
 import { activeFilters, clearedFilters, parseFilters, serializeFilters } from "./filters";
 import { safeHref, sourceLabel } from "./format";
 import { keyAction, moveCursor } from "./keys";
@@ -88,13 +88,14 @@ export default function App() {
     }
   }, []);
 
+  // Badges count over the same time window as the list ("7 hari" or a custom range).
   const loadStats = useCallback(
     () =>
       api
-        .stats()
+        .stats({ days: f.days, from: f.from, to: f.to })
         .then(setStats)
         .catch((e) => (e instanceof SetupRequired ? setSetup(e.info) : console.error(e))),
-    [],
+    [f.days, f.from, f.to],
   );
 
   useEffect(() => {
@@ -103,10 +104,12 @@ export default function App() {
   }, [f, load]);
   useEffect(() => {
     loadStats();
+  }, [loadStats]);
+  useEffect(() => {
     api.tags().then(setTags).catch(() => undefined);
     api.highlights().then(setHighlights).catch(() => undefined);
     api.facets().then(setFacets).catch(() => undefined);
-  }, [loadStats]);
+  }, []);
 
   // debounce search box
   useEffect(() => {
@@ -130,11 +133,12 @@ export default function App() {
     api.setBookmark(item.id, on).catch(() => patchItem(item.id, { bookmarked_at: item.bookmarked_at }));
   };
 
-  // "Semua" mixes only CVEs and security news (see MIXED_FEED in worker/query.ts), so count only those.
-  const unread = (cat?: string) =>
-    stats?.categories
+  // Badge = how many items the tab lists for the current time window (matches "N item" above the list),
+  // plus how many of those are unread. "Semua" mixes only CVEs and security news (MIXED_FEED in worker/query.ts).
+  const counts = (cat?: string) =>
+    (stats?.categories ?? [])
       .filter((c) => (cat ? c.category === cat : c.category === "cve" || c.category === "news"))
-      .reduce((n, c) => n + (c.unread ?? 0), 0) ?? 0;
+      .reduce((n, c) => ({ total: n.total + (c.total ?? 0), unread: n.unread + (c.unread ?? 0) }), { total: 0, unread: 0 });
 
   const refresh = () => {
     load(f);
@@ -302,7 +306,7 @@ export default function App() {
         f={f}
         stats={stats}
         tags={tags}
-        unread={unread}
+        counts={counts}
         update={update}
         openSettings={() => setSettings(true)}
         openFilters={() => setFilterOpen(true)}
@@ -339,7 +343,7 @@ export default function App() {
           <div className="mt-2">{searchBox}</div>
           <nav className="scrollbar-none mt-2 -mb-2 flex gap-1 overflow-x-auto" aria-label="Kategori">
             {TABS.map((t) => {
-              const n = t.key === "all" ? unread() : t.key === "bookmarks" ? 0 : unread(t.key);
+              const n = t.key === "bookmarks" ? null : counts(t.key === "all" ? undefined : t.key);
               const active = f.tab === t.key;
               return (
                 <button
@@ -350,7 +354,7 @@ export default function App() {
                   }`}
                 >
                   {t.label}
-                  {n > 0 && <span className="ml-1.5 rounded-full bg-slate-800 px-1.5 text-[11px] text-slate-300">{n > 99 ? "99+" : n}</span>}
+                  {n && <CountBadge c={n} active={false} className="ml-1.5" />}
                 </button>
               );
             })}
