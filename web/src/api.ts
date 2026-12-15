@@ -13,17 +13,33 @@ export class SetupRequired extends Error {
   }
 }
 
-async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const resp = await fetch(`/api${path}`, {
-    ...init,
-    credentials: "same-origin",
-    headers: { "content-type": "application/json", "X-ReconFeed": "1", ...(init?.headers ?? {}) },
-  });
-  if (resp.status === 401 || resp.redirected) {
-    // Cloudflare Access session expired: reload to go through the login flow again.
+// Cloudflare Access session expired: reload so the page navigation goes through the login flow
+// again. At most once a minute, so a login that does not fix it cannot turn into a reload loop.
+function reauth(): never {
+  const KEY = "reconfeed:reauth";
+  const last = Number(sessionStorage.getItem(KEY) ?? 0);
+  if (Date.now() - last > 60_000) {
+    sessionStorage.setItem(KEY, String(Date.now()));
     window.location.reload();
-    throw new Error("unauthorized");
   }
+  throw new Error("unauthorized");
+}
+
+async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  let resp: Response;
+  try {
+    resp = await fetch(`/api${path}`, {
+      ...init,
+      credentials: "same-origin",
+      headers: { "content-type": "application/json", "X-ReconFeed": "1", ...(init?.headers ?? {}) },
+    });
+  } catch (e) {
+    // Online but the request failed outright: Access answers an expired session with a redirect to
+    // its own (cross-origin) login page, which fetch() cannot follow.
+    if (navigator.onLine) reauth();
+    throw e;
+  }
+  if (resp.status === 401 || resp.redirected) reauth();
   if (resp.status === 503) {
     const body = await resp.json().catch(() => null);
     if (body?.error === "setup_required") throw new SetupRequired(body as SetupInfo);

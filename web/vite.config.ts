@@ -32,8 +32,23 @@ export default defineConfig({
         ],
       },
       workbox: {
-        navigateFallbackDenylist: [/^\/api\//, /^\/cdn-cgi\//],
+        // Page loads go network-first instead of serving the precached index.html. The whole site sits
+        // behind Cloudflare Access: when the Access session expires, a cached app shell would hide the
+        // login redirect, so a normal reload showed an empty app while only a hard reload (which skips
+        // the service worker) reached the login page. Network-first passes Access's redirect through
+        // to the browser and always loads the current deploy; the precached shell is only the
+        // offline fallback.
+        navigateFallback: null,
+        // Otherwise the precache route answers "/" with the cached index.html before any other route.
+        directoryIndex: null,
+        cleanupOutdatedCaches: true,
         runtimeCaching: [
+          {
+            urlPattern: ({ request, url }) =>
+              request.mode === "navigate" && !url.pathname.startsWith("/api/") && !url.pathname.startsWith("/cdn-cgi/"),
+            handler: "NetworkOnly",
+            options: { precacheFallback: { fallbackURL: "index.html" } },
+          },
           {
             // Show the last loaded feed offline; always try the network first.
             urlPattern: ({ url }) => url.pathname.startsWith("/api/items") || url.pathname.startsWith("/api/stats"),
