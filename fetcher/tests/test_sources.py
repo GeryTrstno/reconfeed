@@ -118,3 +118,21 @@ def test_rss_transient_errors_reported_only_after_grace():
         assert run() == []                          # counter restarted after the success
         fail["mode"] = "403"
         assert len(run()) == 1                      # HTTP errors are never "transient"
+
+
+def test_clean_text_decodes_html_entities():
+    # HN "Who is hiring" comments arrive HTML-escaped; they must be stored as plain text.
+    text = clean_text("offensive security &#x2F; red team <p>We&#x27;re R&amp;D")
+    assert text == "offensive security / red team We're R&D"
+    assert clean_text("&lt;script&gt; in a title") == "<script> in a title"
+
+
+def test_hn_job_title_entities_decoded():
+    from reconfeed.sources import jobs
+
+    hit = {"parent_id": 1, "objectID": "9", "created_at": "2026-12-10T00:00:00Z",
+           "comment_text": "Turquoise | Senior Application Security Engineer &amp; Designer | Remote"
+                           "<p>We&#x27;re hiring"}
+    [item] = jobs.parse_hn("1", [hit], SINCE)
+    assert item.title == "Senior Application Security Engineer & Designer | Remote — Turquoise"
+    assert "We're hiring" in item.summary

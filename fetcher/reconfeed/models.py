@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import html as _html
 import json
 import re
 from dataclasses import dataclass, field
@@ -68,9 +69,12 @@ def short_hash(text: str) -> str:
 
 
 def clean_text(html: str | None, limit: int = 500) -> str | None:
+    """HTML fragment -> plain text: drop tags, then decode entities (HN sends `&#x2F;`, `&amp;`, `&#x27;`).
+    The result is rendered as text by React, so decoded `<`/`>` stay inert."""
     if not html:
         return None
-    text = _SPACE_PUNCT_RE.sub(r"\1", _WS_RE.sub(" ", _TAGS_RE.sub(" ", html))).strip()
+    text = _html.unescape(_TAGS_RE.sub(" ", html))
+    text = _SPACE_PUNCT_RE.sub(r"\1", _WS_RE.sub(" ", text)).strip()
     if len(text) <= limit:
         return text or None
     cut = text[:limit].rsplit(" ", 1)[0]

@@ -6,7 +6,7 @@ import { cached, invalidate } from "./cache";
 import { checkSources, dispatchFetch } from "./ops";
 import { indexTerm } from "./watch";
 import type { Env } from "./env";
-import { buildItemsQuery, CATEGORIES, ISO_NOW, type ItemQuery } from "./query";
+import { buildItemsQuery, buildStatsQuery, CATEGORIES, ISO_NOW, type ItemQuery } from "./query";
 
 const DIGEST_CRON = "0 0 * * *";
 
@@ -83,13 +83,11 @@ app.get("/items", async (c) => {
 
 app.get("/stats", async (c) => {
   const db = c.env.DB;
+  const p = c.req.query();
+  // Same window as /items, so a badge never promises more than the list shows.
+  const win = buildStatsQuery({ days: p.days ? Number(p.days) || 14 : 14, from: p.from, to: p.to });
   const [cats, crit, sources] = await db.batch([
-    db.prepare(`SELECT category, count(*) AS total,
-        sum(CASE WHEN s.read_at IS NULL THEN 1 ELSE 0 END) AS unread
-      FROM items i LEFT JOIN item_state s ON s.item_id = i.id
-      WHERE coalesce(published_at, fetched_at) >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-14 days')
-         OR (category = 'event' AND event_end >= ${ISO_NOW})
-      GROUP BY category`),
+    db.prepare(win.sql).bind(...win.params),
     db.prepare(`SELECT count(*) AS n FROM items WHERE (in_kev = 1 OR cvss >= 9)
       AND coalesce(published_at, fetched_at) >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 days')`),
     db.prepare("SELECT source, last_run, last_success, last_status, last_count FROM fetch_state ORDER BY source"),

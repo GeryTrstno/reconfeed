@@ -56,6 +56,45 @@ function clean(list: string[] | undefined, map: (s: string) => string = (s) => s
   return [...new Set((list ?? []).map((s) => map(s.trim().slice(0, 60))).filter(Boolean))].slice(0, 20);
 }
 
+/** Publication-date window shared by the item list and the sidebar counts, so both always agree.
+ *  A custom from/to range (whole days in WIB) replaces the "last N days" window. */
+export function timeWindow(q: Pick<ItemQuery, "from" | "to" | "days">): { sql: string; params: unknown[] } {
+  const where: string[] = [];
+  const params: unknown[] = [];
+  const from = q.from && DATE_RE.test(q.from) ? q.from : null;
+  const to = q.to && DATE_RE.test(q.to) ? q.to : null;
+  if (from || to) {
+    if (from) {
+      where.push("coalesce(published_at, fetched_at) >= strftime('%Y-%m-%dT%H:%M:%SZ', ?, '-7 hours')");
+      params.push(from);
+    }
+    if (to) {
+      where.push("coalesce(published_at, fetched_at) < strftime('%Y-%m-%dT%H:%M:%SZ', ?, '+1 day', '-7 hours')");
+      params.push(to);
+    }
+  } else {
+    const days = Math.min(Math.max(Math.trunc(q.days ?? 14), 1), 365);
+    where.push("coalesce(published_at, fetched_at) >= strftime('%Y-%m-%dT%H:%M:%SZ','now', ?)");
+    params.push(`-${days} days`);
+  }
+  return { sql: where.join(" AND "), params };
+}
+
+/** Per-category totals for the sidebar/tab badges, over the same window as the list.
+ *  Events are counted like their tab lists them: upcoming or still running, regardless of the window. */
+export function buildStatsQuery(q: Pick<ItemQuery, "from" | "to" | "days">): { sql: string; params: unknown[] } {
+  const w = timeWindow(q);
+  return {
+    sql: `SELECT category, count(*) AS total,
+        sum(CASE WHEN s.read_at IS NULL THEN 1 ELSE 0 END) AS unread
+      FROM items i LEFT JOIN item_state s ON s.item_id = i.id
+      WHERE (category <> 'event' AND ${w.sql})
+         OR (category = 'event' AND coalesce(event_end, event_start) >= ${ISO_NOW})
+      GROUP BY category`,
+    params: w.params,
+  };
+}
+
 const marks = (xs: unknown[]) => xs.map(() => "?").join(", ");
 
 export function buildItemsQuery(q: ItemQuery): { sql: string; params: unknown[] } {
@@ -71,20 +110,10 @@ export function buildItemsQuery(q: ItemQuery): { sql: string; params: unknown[] 
   }
   if (isEvents) {
     where.push(`coalesce(event_end, event_start) >= ${ISO_NOW}`);
-  } else if (q.from || q.to) {
-    // Custom date range replaces the "last N days" window. Dates are whole days in WIB.
-    if (q.from && DATE_RE.test(q.from)) {
-      where.push("coalesce(published_at, fetched_at) >= strftime('%Y-%m-%dT%H:%M:%SZ', ?, '-7 hours')");
-      params.push(q.from);
-    }
-    if (q.to && DATE_RE.test(q.to)) {
-      where.push("coalesce(published_at, fetched_at) < strftime('%Y-%m-%dT%H:%M:%SZ', ?, '+1 day', '-7 hours')");
-      params.push(q.to);
-    }
   } else if (!q.bookmarked) {
-    const days = Math.min(Math.max(Math.trunc(q.days ?? 14), 1), 365);
-    where.push(`coalesce(published_at, fetched_at) >= strftime('%Y-%m-%dT%H:%M:%SZ','now', ?)`);
-    params.push(`-${days} days`);
+    const w = timeWindow(q);
+    where.push(w.sql);
+    params.push(...w.params);
   }
   if (q.q) {
     const fts = ftsQuery(q.q);

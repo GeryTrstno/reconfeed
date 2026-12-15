@@ -1,5 +1,5 @@
 import { demoApi, IS_DEMO } from "./demo";
-import { itemsParams } from "./filters";
+import { itemsParams, statsParams, type TimeWindow } from "./filters";
 import type { Facets, Filters, Highlights, Item, Stats, WatchTerm } from "./types";
 
 export interface SetupInfo {
@@ -34,7 +34,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 
 const liveApi = {
   items: (f: Filters, offset = 0) => req<{ items: Item[]; next_offset: number | null }>(`/items?${itemsParams(f, offset)}`),
-  stats: () => req<Stats>("/stats"),
+  stats: (w: TimeWindow) => req<Stats>(`/stats?${statsParams(w)}`),
   highlights: () => req<Highlights>("/highlights"),
   facets: () => req<Facets>("/facets"),
   tags: () => req<{ tag: string; n: number }[]>("/tags"),

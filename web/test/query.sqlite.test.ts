@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { beforeAll, describe, expect, it } from "vitest";
-import { buildItemsQuery, type ItemQuery } from "../worker/query";
+import { buildItemsQuery, buildStatsQuery, type ItemQuery } from "../worker/query";
 
 let db: DatabaseSync;
 const iso = (daysAgo: number) => new Date(Date.now() - daysAgo * 86400_000).toISOString().replace(/\.\d+Z$/, "Z");
@@ -56,5 +56,36 @@ describe("filters against SQLite", () => {
   });
   it("combines filters with AND", () => {
     expect(ids({ category: "cve", severity: ["critical"], kev: true, q: "fortinet" })).toEqual(["cve:A"]);
+  });
+});
+
+describe("sidebar counts", () => {
+  const totals = (q: Pick<ItemQuery, "days" | "from" | "to">) => {
+    const { sql, params } = buildStatsQuery(q);
+    const rows = db.prepare(sql).all(...(params as any[])) as { category: string; total: number }[];
+    return Object.fromEntries(rows.map((r) => [r.category, r.total]));
+  };
+  const listed = (q: ItemQuery) => {
+    const { sql, params } = buildItemsQuery({ ...q, limit: 100 });
+    return db.prepare(sql).all(...(params as any[])).length;
+  };
+
+  beforeAll(() => {
+    db.prepare(
+      `INSERT INTO items (id, category, source, title, published_at, fetched_at, event_start, event_end)
+       VALUES (?, 'event', 'ctftime', ?, ?, ?, ?, ?)`,
+    ).run("ctf:X", "Upcoming CTF", iso(30), iso(30), iso(-2), iso(-3)); // announced a month ago, runs in 2 days
+  });
+
+  it("match what each tab lists for the same time window", () => {
+    for (const w of [{ days: 1 }, { days: 7 }, { days: 90 }, { from: iso(45).slice(0, 10), to: iso(30).slice(0, 10) }]) {
+      const t = totals(w);
+      for (const category of ["cve", "news", "event"]) expect(t[category] ?? 0).toBe(listed({ ...w, category }));
+    }
+    expect(totals({ days: 7 }).cve).toBe(3);
+    expect(totals({ days: 90 }).cve).toBe(4);
+  });
+  it("count upcoming events regardless of when they were announced", () => {
+    expect(totals({ days: 1 }).event).toBe(1);
   });
 });

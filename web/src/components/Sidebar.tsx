@@ -13,11 +13,32 @@ export const NAV: { key: Filters["tab"]; label: string; icon: LucideIcon }[] = [
   { key: "bookmarks", label: "Bookmark", icon: Bookmark },
 ];
 
+export interface TabCount {
+  total: number;
+  unread: number;
+}
+
+/** Tab badge: items in the current time window (what the list shows), with a dot when some are unread. */
+export function CountBadge({ c, active, className = "" }: { c: TabCount; active: boolean; className?: string }) {
+  if (c.total <= 0) return null;
+  const label = c.unread > 0 ? `${c.total} item, ${c.unread} belum dibaca` : `${c.total} item`;
+  return (
+    <span
+      title={label}
+      aria-label={label}
+      className={`inline-flex items-center gap-1 rounded-full px-1.5 text-[11px] ${active ? "bg-cyan-500/20 text-cyan-200" : "bg-slate-800 text-slate-400"} ${className}`}
+    >
+      {c.unread > 0 && <span className="size-1.5 rounded-full bg-cyan-400" />}
+      {c.total > 99 ? "99+" : c.total}
+    </span>
+  );
+}
+
 interface Props {
   f: Filters;
   stats: Stats | null;
   tags: { tag: string; n: number }[];
-  unread: (cat?: string) => number;
+  counts: (cat?: string) => TabCount;
   update: (patch: Partial<Filters>) => void;
   openSettings: () => void;
   openFilters: () => void;
@@ -45,7 +66,7 @@ function Toggle({ on, onClick, icon: Icon, label, tone }: { on: boolean; onClick
   );
 }
 
-export function Sidebar({ f, stats, tags, unread, update, openSettings, openFilters, activeCount }: Props) {
+export function Sidebar({ f, stats, tags, counts, update, openSettings, openFilters, activeCount }: Props) {
   const sources = stats?.sources ?? [];
   const healthy = sources.filter((s) => s.last_status === "ok").length;
   const lastRun = sources.map((s) => s.last_run).sort().at(-1) ?? null;
@@ -83,7 +104,7 @@ export function Sidebar({ f, stats, tags, unread, update, openSettings, openFilt
           <ul className="space-y-0.5">
             {NAV.map(({ key, label, icon: Icon }) => {
               const active = f.tab === key;
-              const n = key === "all" ? unread() : key === "bookmarks" ? 0 : unread(key);
+              const n = key === "bookmarks" ? null : counts(key === "all" ? undefined : key);
               return (
                 <li key={key}>
                   <button
@@ -96,11 +117,7 @@ export function Sidebar({ f, stats, tags, unread, update, openSettings, openFilt
                     {active && <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-cyan-400" />}
                     <Icon className={`size-4 ${active ? "text-cyan-400" : ""}`} />
                     {label}
-                    {n > 0 && (
-                      <span className={`ml-auto rounded-full px-1.5 text-[11px] ${active ? "bg-cyan-500/20 text-cyan-200" : "bg-slate-800 text-slate-400"}`}>
-                        {n > 99 ? "99+" : n}
-                      </span>
-                    )}
+                    {n && <CountBadge c={n} active={active} className="ml-auto" />}
                   </button>
                 </li>
               );
