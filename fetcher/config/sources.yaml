@@ -50,10 +50,11 @@ feeds:
   - {name: katadata, url: "https://katadata.co.id/rss", category: biz, lang: id, tags: [indonesia]}
   - {name: detikfinance, url: "https://finance.detik.com/rss", category: biz, lang: id, tags: [indonesia]}
   # --- Business & startups, Southeast Asia
-  # e27: public WordPress feed, replaces Tech in Asia. robots.txt has no rule that blocks ReconFeedBot.
+  # Tech in Asia: www.techinasia.com/feed answers GitHub's runners with 403 (bot protection), so use
+  # its official FeedBurner mirror, which carries the same items.
+  - {name: techinasia, url: "https://feeds.feedburner.com/techinasia", category: biz, tags: [startup, asia]}
+  # e27: public WordPress feed. robots.txt has no rule that blocks ReconFeedBot.
   - {name: e27, url: "https://e27.co/index_wp.php/feed/", category: biz, tags: [startup, asia]}
-  # Tech in Asia answers every GitHub Actions run with 403 (bot protection); kept disabled.
-  - {name: techinasia, url: "https://www.techinasia.com/feed", category: biz, tags: [startup, asia], enabled: false}
   # Kontan (rss.kontan.co.id) answers bots with 403 and Bisnis.com with a Cloudflare challenge; kept
   # disabled so they don't mark every run "partial". Katadata and detikFinance cover the same ground.
   - {name: kontan, url: "https://rss.kontan.co.id/news/keuangan", category: biz, lang: id, tags: [indonesia], enabled: false}
