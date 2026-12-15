@@ -40,7 +40,7 @@ export const SOURCE_LABEL: Record<string, string> = {
   hackerone: "HackerOne", bugcrowd: "Bugcrowd", intigriti: "Intigriti", yeswehack: "YesWeHack",
   infosecwriteups: "InfoSec Write-ups", remoteok: "Remote OK", remotive: "Remotive", "hn-hiring": "HN Who's Hiring",
   "cnbcindonesia-market": "CNBC Indonesia Market", "cnbcindonesia-news": "CNBC Indonesia", "cnbcindonesia-tech": "CNBC Indonesia Tech",
-  katadata: "Katadata", detikfinance: "detikFinance", techinasia: "Tech in Asia", kontan: "Kontan", bisnis: "Bisnis.com",
+  katadata: "Katadata", detikfinance: "detikFinance", techinasia: "Tech in Asia", e27: "e27", kontan: "Kontan", bisnis: "Bisnis.com",
 };
 
 /** "Hingga $7,500" / "VDP" for a bug bounty program item. */

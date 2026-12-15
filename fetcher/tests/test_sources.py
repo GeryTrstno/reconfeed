@@ -1,5 +1,9 @@
 from datetime import UTC, datetime
+from pathlib import Path
 
+import httpx
+
+from reconfeed.http import PoliteClient
 from reconfeed.models import Item, canonical_url, clean_text, safe_url
 from reconfeed.sources import Context, ctftime, exploitdb, ghsa, kev, nvd, rss
 
@@ -79,3 +83,38 @@ def test_item_sanitises_url_on_construction():
     # A malicious feed link must never reach the stored row / rendered href.
     assert Item(id="news:1", category="news", source="x", title="t", url="javascript:alert(1)").url is None
     assert Item(id="news:2", category="news", source="x", title="t", url="https://ok/").url == "https://ok/"
+
+
+def _flaky_client(fail):
+    feed_xml = (Path(__file__).parent / "fixtures" / "feed.xml").read_bytes()
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if fail["mode"] == "timeout":
+            raise httpx.ConnectTimeout("_ssl.c:994: The handshake operation timed out", request=request)
+        if fail["mode"] == "403":
+            return httpx.Response(403)
+        return httpx.Response(200, content=feed_xml)
+
+    return PoliteClient(min_interval=0, retries=0, transport=httpx.MockTransport(handler))
+
+
+def test_rss_transient_errors_reported_only_after_grace():
+    fail = {"mode": "timeout"}
+    feeds = [{"name": "flaky", "url": "https://flaky.example.com/rss"}]
+    state: dict = {}
+    with _flaky_client(fail) as c:
+        def run():
+            rss.fetch(Context(client=c, since=SINCE, now=NOW, config={"feeds": feeds}, state=state))
+            return state.pop("_errors")
+
+        assert run() == [] and run() == []          # runs 1-2: silent, but remembered
+        assert state["flaky"]["fails"] == 2 and "timed out" in state["flaky"]["error"]
+        assert len(run()) == 1                      # run 3: reported
+        fail["mode"] = "ok"
+        assert run() == [] and state["flaky"]["fails"] == 0 and state["flaky"]["error"] is None
+        fail["mode"] = "timeout"
+        assert run() == []                          # counter restarted after the success
+        fail["mode"] = "403"
+        assert len(run()) == 1                      # HTTP errors are never "transient"
