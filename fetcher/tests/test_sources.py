@@ -1,5 +1,9 @@
 from datetime import UTC, datetime
+from pathlib import Path
 
+import httpx
+
+from reconfeed.http import PoliteClient
 from reconfeed.models import Item, canonical_url, clean_text, safe_url
 from reconfeed.sources import Context, ctftime, exploitdb, ghsa, kev, nvd, rss
 
@@ -82,9 +86,7 @@ def test_item_sanitises_url_on_construction():
 
 
 def _flaky_client(fail):
-    import httpx
-
-    from reconfeed.http import PoliteClient
+    feed_xml = (Path(__file__).parent / "fixtures" / "feed.xml").read_bytes()
 
     def handler(request):
         if request.url.path == "/robots.txt":
@@ -93,8 +95,7 @@ def _flaky_client(fail):
             raise httpx.ConnectTimeout("_ssl.c:994: The handshake operation timed out", request=request)
         if fail["mode"] == "403":
             return httpx.Response(403)
-        from tests.conftest import fixture_bytes
-        return httpx.Response(200, content=fixture_bytes("feed.xml"))
+        return httpx.Response(200, content=feed_xml)
 
     return PoliteClient(min_interval=0, retries=0, transport=httpx.MockTransport(handler))
 
