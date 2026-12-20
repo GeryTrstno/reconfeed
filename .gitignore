@@ -11,3 +11,5 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 dist-demo/
+test-results/
+playwright-report/

@@ -3,7 +3,7 @@ import { secureHeaders } from "hono/secure-headers";
 import { accessAuth } from "./auth";
 import { sendDigest } from "./digest";
 import { cached, invalidate } from "./cache";
-import { checkSources, dispatchFetch } from "./ops";
+import { assessHealth, checkSources, dispatchFetch, loadHealth } from "./ops";
 import { indexTerm } from "./watch";
 import type { Env } from "./env";
 import { buildItemsQuery, buildStatsQuery, CATEGORIES, ISO_NOW, type ItemQuery } from "./query";
@@ -36,9 +36,10 @@ const list = (v: string | undefined) => (v ? v.slice(0, 1000).split(",") : undef
 const num = (v: string | undefined) => (v != null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : undefined);
 const ID_RE = /^(cve|news|ctf|ghsa|edb|bounty|job):[\w.:-]{1,120}$/;
 
-function parseItem(row: Record<string, unknown>) {
+function parseItem(row: Record<string, unknown>): Record<string, unknown> & { id: string } {
   return {
     ...row,
+    id: row.id as string,
     tags: JSON.parse((row.tags as string) || "[]"),
     extra: JSON.parse((row.extra as string) || "{}"),
     watch_hits: JSON.parse((row.watch_hits as string) || "[]"),
@@ -46,6 +47,28 @@ function parseItem(row: Record<string, unknown>) {
     has_exploit: !!row.has_exploit,
     is_critical: !!row.is_critical,
   };
+}
+
+// Other outlets' write-ups of the stories on this page (cluster leads only), for the "+N sumber" row.
+async function clusterMembers(db: D1Database, ids: string[]) {
+  const out = new Map<string, { id: string; source: string; title: string; url: string | null; published_at: string | null }[]>();
+  if (!ids.length) return out;
+  const { results } = await db
+    .prepare(
+      `SELECT c.cluster_id AS lead, i.id, i.source, i.title, i.url, coalesce(i.published_at, i.fetched_at) AS published_at
+       FROM item_cluster c JOIN items i ON i.id = c.item_id
+       WHERE c.cluster_id IN (SELECT value FROM json_each(?)) AND c.item_id <> c.cluster_id
+       ORDER BY published_at`,
+    )
+    .bind(JSON.stringify(ids))
+    .all<{ lead: string; id: string; source: string; title: string; url: string | null; published_at: string | null }>()
+    .catch(() => ({ results: [] })); // item_cluster missing until the schema is applied
+  for (const { lead, ...m } of results) {
+    const list = out.get(lead) ?? [];
+    if (list.length < 10) list.push(m);
+    out.set(lead, list);
+  }
+  return out;
 }
 
 app.get("/items", async (c) => {
@@ -75,8 +98,13 @@ app.get("/items", async (c) => {
   const { sql, params } = buildItemsQuery(query);
   const { results } = await c.env.DB.prepare(sql).bind(...params).all();
   const limit = Number(params[params.length - 2]) - 1;
+  const page = results.slice(0, limit).map(parseItem);
+  const related = await clusterMembers(c.env.DB, page.map((r) => r.id));
   return c.json({
-    items: results.slice(0, limit).map(parseItem),
+    items: page.map((r) => {
+      const m = related.get(r.id);
+      return m ? { ...r, related: m } : r;
+    }),
     next_offset: results.length > limit ? (query.offset ?? 0) + limit : null,
   });
 });
@@ -93,6 +121,21 @@ app.get("/stats", async (c) => {
     db.prepare("SELECT source, last_run, last_success, last_status, last_count FROM fetch_state ORDER BY source"),
   ]);
   return c.json({ categories: cats.results, critical_24h: (crit.results[0] as { n: number })?.n ?? 0, sources: sources.results });
+});
+
+// Settings > Kesehatan sumber: every source's last run plus per-feed health (silent-zero feeds show up).
+app.get("/health", async (c) => {
+  const hours = Math.min(Math.max(Number(c.env.STALE_HOURS) || 6, 2), 72);
+  const now = Date.now();
+  const { sources, feeds, assessedFeeds } = await loadHealth(c.env.DB, now);
+  const h = assessHealth(sources, now, hours, feeds);
+  return c.json({
+    stale_hours: hours,
+    stalled: h.stalled,
+    failing: h.failing.map((f) => f.source),
+    sources,
+    feeds: assessedFeeds,
+  });
 });
 
 // Right-hand panel on wide screens: what deserves attention right now.
@@ -144,8 +187,14 @@ app.get("/facets", cached(600), async (c) => {
 const setState = (field: "read_at" | "bookmarked_at", on: boolean) => async (c: any) => {
   const id = decodeURIComponent(c.req.param("id"));
   if (!ID_RE.test(id)) return c.json({ error: "bad id" }, 400);
+  // Read state follows the story: reading a cluster's card marks the other outlets' copies too, so they
+  // don't resurface as unread under a source filter or search.
+  const scope =
+    field === "read_at"
+      ? "WHERE id = ?1 OR id IN (SELECT item_id FROM item_cluster WHERE cluster_id = ?1)"
+      : "WHERE id = ?1";
   await c.env.DB.prepare(
-    `INSERT INTO item_state (item_id, ${field}) SELECT id, ${on ? ISO_NOW : "NULL"} FROM items WHERE id = ?
+    `INSERT INTO item_state (item_id, ${field}) SELECT id, ${on ? ISO_NOW : "NULL"} FROM items ${scope}
      ON CONFLICT(item_id) DO UPDATE SET ${field} = excluded.${field}`,
   ).bind(id).run();
   return c.json({ ok: true });

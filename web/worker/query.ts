@@ -8,6 +8,11 @@ export const MIXED_FEED = ["cve", "news"] as const;
 export const SEVERITIES = ["critical", "high", "medium", "low"] as const;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Cross-outlet story clusters (fetcher/reconfeed/cluster.py): an item whose cluster is led by another
+ *  item is folded into that item's card. `alias` is the items table alias in the outer query. */
+export const NOT_CLUSTER_MEMBER = (alias = "") =>
+  `NOT EXISTS (SELECT 1 FROM item_cluster ic WHERE ic.item_id = ${alias ? `${alias}.` : ""}id AND ic.cluster_id <> ic.item_id)`;
+
 export interface ItemQuery {
   category?: string;
   q?: string;
@@ -88,8 +93,9 @@ export function buildStatsQuery(q: Pick<ItemQuery, "from" | "to" | "days">): { s
     sql: `SELECT category, count(*) AS total,
         sum(CASE WHEN s.read_at IS NULL THEN 1 ELSE 0 END) AS unread
       FROM items i LEFT JOIN item_state s ON s.item_id = i.id
-      WHERE (category <> 'event' AND ${w.sql})
-         OR (category = 'event' AND coalesce(event_end, event_start) >= ${ISO_NOW})
+      WHERE ((category <> 'event' AND ${w.sql})
+         OR (category = 'event' AND coalesce(event_end, event_start) >= ${ISO_NOW}))
+        AND ${NOT_CLUSTER_MEMBER("i")}
       GROUP BY category`,
     params: w.params,
   };
@@ -159,6 +165,9 @@ export function buildItemsQuery(q: ItemQuery): { sql: string; params: unknown[] 
   if (q.bookmarked) where.push("bookmarked_at IS NOT NULL");
   if (q.critical) where.push("is_critical = 1");
   if (q.watch) where.push("is_watched = 1");
+  // One card per story. Not when the user narrows to a source or searches (they asked for that exact item),
+  // nor in bookmarks.
+  if (!q.bookmarked && !q.q && !sources.length && q.category !== "event") where.push(NOT_CLUSTER_MEMBER());
 
   const order = isEvents
     ? "event_start ASC"

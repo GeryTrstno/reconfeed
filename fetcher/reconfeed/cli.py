@@ -18,7 +18,7 @@ from pathlib import Path
 
 import yaml
 
-from . import demo, watch
+from . import cluster, demo, watch
 from .http import PoliteClient
 from .models import Item, iso, merge_items, parse_iso, utcnow
 from .sources import Context, registry
@@ -74,12 +74,19 @@ def run(store: Store, config: dict, only: set[str] | None = None, client: Polite
             else:
                 items = fetchers[name](ctx)
             errors = ctx.state.pop("_errors", [])
+            feeds = ctx.state.pop("_feeds", [])
             status = "ok" if not errors else f"partial: {'; '.join(errors)}"
             store.save_state(name, run=iso(now), success=iso(now), status=status, count=len(items),
                              state=ctx.state)
             report[name] = f"{len(items)} items" + ("" if not errors else f" ({len(errors)} feed errors)")
             collected += items
+            if feeds:
+                try:
+                    store.save_feed_health(name, iso(now), feeds)
+                except Exception as exc:  # health bookkeeping must never fail a run (e.g. schema not applied yet)
+                    log.warning("feed health for %s not saved: %s", name, exc)
         except Exception as exc:
+            ctx.state.pop("_feeds", None)
             log.exception("source %s failed", name)
             store.save_state(name, run=iso(now), success=None, status=f"error: {exc}", count=0, state=ctx.state)
             report[name] = f"ERROR {exc}"
@@ -105,6 +112,11 @@ def run(store: Store, config: dict, only: set[str] | None = None, client: Polite
     # Watchlist matches: re-index everything if the watchlist changed, else just this run's items.
     if not watch.rebuild_if_changed(store):
         watch.index_items(store, items)
+    # Same story on several outlets -> one card with "+N sumber"
+    try:
+        report["clustered"] = str(cluster.cluster_items(store, items, now))
+    except Exception as exc:  # grouping is cosmetic; never fail the run over it (e.g. schema not applied yet)
+        log.warning("clustering failed: %s", exc)
     # Exploits published for CVEs we already stored in earlier runs
     recent_exploit_cves = {c for it in collected if it.source == "exploit-db" for c in it.extra.get("cves", [])}
     if recent_exploit_cves:

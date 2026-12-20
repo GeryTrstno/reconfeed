@@ -65,6 +65,15 @@ CREATE TABLE IF NOT EXISTS item_watch (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_item_watch_watch ON item_watch(watch_id);
 
+-- Cross-outlet story clusters for news/biz (fetcher/reconfeed/cluster.py). cluster_id is the id of the
+-- story's first item, which the list shows as the card; members are hidden behind "+N sumber". Deleting the
+-- lead item (retention) drops the cluster, so members become visible again instead of vanishing.
+CREATE TABLE IF NOT EXISTS item_cluster (
+  item_id    TEXT PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+  cluster_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_item_cluster_cluster ON item_cluster(cluster_id);
+
 CREATE TABLE IF NOT EXISTS fetch_state (
   source        TEXT PRIMARY KEY,
   last_run      TEXT,
@@ -74,6 +83,23 @@ CREATE TABLE IF NOT EXISTS fetch_state (
   etag          TEXT,
   last_modified TEXT
 );
+
+-- Per-feed health (RSS feeds, job APIs), written by the fetcher every run. `entries`/`newest_at` describe
+-- what the feed itself returned, so a feed that silently stopped publishing (always 0 new items, no error)
+-- shows up as stale instead of looking healthy. See fetcher/reconfeed/sources/__init__.py:report_feed.
+CREATE TABLE IF NOT EXISTS feed_health (
+  source      TEXT NOT NULL,              -- fetch_state source: rss | jobs
+  feed        TEXT NOT NULL,              -- feed name from sources.yaml
+  category    TEXT,
+  checked_at  TEXT NOT NULL,              -- last run that tried this feed
+  entries     INTEGER,                    -- usable entries in the last full response (NULL: never fetched)
+  newest_at   TEXT,                       -- newest entry's publish time
+  last_new_at TEXT,                       -- last run that produced at least one new item
+  last_count  INTEGER NOT NULL DEFAULT 0, -- new items in the last run
+  stale_days  INTEGER NOT NULL DEFAULT 3, -- newest_at older than this = stale
+  error       TEXT,
+  PRIMARY KEY (source, feed)
+) WITHOUT ROWID;
 
 -- Small key/value store for the Worker's ops jobs (e.g. last source-health alert sent).
 CREATE TABLE IF NOT EXISTS alert_state (

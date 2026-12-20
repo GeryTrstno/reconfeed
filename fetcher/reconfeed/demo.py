@@ -8,11 +8,14 @@ or text we generated ourselves (bug bounty changes); news, business, job and eve
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime
 from pathlib import Path
 
 from .models import iso
 from .store import Store
+
+log = logging.getLogger(__name__)
 
 COLS = ("id, category, source, title, url, summary, lang, published_at, fetched_at, tags, severity, cvss, "
         "epss, in_kev, has_exploit, event_start, event_end, extra")
@@ -65,6 +68,13 @@ def snapshot(store: Store, watchlist: list[dict], now: datetime) -> dict:
     for _label, where, params, order, cap in QUERIES:
         for row in _rows(store, where, params, order, cap):
             items.setdefault(row["id"], _clean(row))
+    # Story clusters: members carry their lead's id so the demo folds them like the API does.
+    try:
+        for r in store.execute("SELECT item_id, cluster_id FROM item_cluster WHERE item_id <> cluster_id"):
+            if r["item_id"] in items and r["cluster_id"] in items:
+                items[r["item_id"]]["cluster_lead"] = r["cluster_id"]
+    except Exception as exc:  # noqa: BLE001 - table missing on a database that predates clustering
+        log.warning("demo snapshot without story clusters: %s", exc)
     sources = store.execute("SELECT source, last_run, last_success, last_status, last_count FROM fetch_state "
                             "ORDER BY source")
     terms = [{"id": i + 1, "term": w["term"], "kind": w.get("kind", "keyword"), "weight": int(w.get("weight", 30))}

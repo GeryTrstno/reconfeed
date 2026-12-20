@@ -1,4 +1,4 @@
-import { Bookmark, BookmarkCheck, CalendarClock, ExternalLink, Search, ShieldAlert, Swords, Target, X } from "lucide-react";
+import { Bookmark, BookmarkCheck, CalendarClock, ExternalLink, Layers, Search, ShieldAlert, Swords, Target, X } from "lucide-react";
 import { useEffect } from "react";
 import { cvssClass, relTime, safeHref, sourceLabel, wib } from "../format";
 import { cveOf, cveRefs, cweUrl, metasploitUrl, nucleiUrl, relatedCves } from "../links";
@@ -230,6 +230,20 @@ export function DetailSheet({ item, onClose, onToggleBookmark, onSearch }: Props
                   </button>
                 ))}
               </div>
+            </Section>
+          )}
+
+          {!!item.related?.length && (
+            <Section title={`Diberitakan juga oleh (${item.related.length})`} icon={<Layers className="size-3.5" />}>
+              <ul className="space-y-1.5 text-sm">
+                {item.related.map((r) => (
+                  <li key={r.id}>
+                    <span className="mr-1.5 text-xs font-medium text-slate-400">{sourceLabel(r.source)}</span>
+                    <A href={r.url}>{r.title}</A>
+                    {r.published_at && <span className="ml-1.5 text-xs text-slate-500">· {relTime(r.published_at)}</span>}
+                  </li>
+                ))}
+              </ul>
             </Section>
           )}
 

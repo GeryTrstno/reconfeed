@@ -21,6 +21,26 @@ class Context:
 
 Fetcher = Callable[[Context], list[Item]]
 
+# How old a feed's newest entry may get before the feed counts as stale ("basi"), by category. A feed can
+# override it with `stale_days` (research blogs post monthly, PSIRTs on Patch Tuesday).
+STALE_DAYS = {"news": 3, "biz": 3, "cve": 21, "bounty": 7, "job": 14}
+
+
+def report_feed(ctx: Context, feed: str, category: str, *, entries: int | None, newest: datetime | None,
+                new: int, error: str | None = None, stale_days: int | None = None) -> None:
+    """Record one feed's health for this run (saved to `feed_health` by the CLI).
+
+    `entries` is how many usable entries the feed returned before the since-filter and `newest` the newest
+    entry's time: a feed that always yields 0 new items is then told apart from a quiet one. Pass
+    entries=None/newest=None for "not modified" (304) so the previous values are kept.
+    """
+    ctx.state.setdefault("_feeds", []).append({
+        "feed": feed, "category": category, "entries": entries,
+        "newest_at": newest.strftime("%Y-%m-%dT%H:%M:%SZ") if newest else None,
+        "new": new, "error": (error or None) and error[:200],
+        "stale_days": int(stale_days or STALE_DAYS.get(category, 7)),
+    })
+
 
 def registry() -> dict[str, Fetcher]:
     from . import bounty, ctftime, exploitdb, ghsa, jobs, kev, nvd, rss, signals

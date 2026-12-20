@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { assessHealth, dispatchFetch, formatHealthAlert, healthKey, type SourceRow } from "../worker/ops";
+import { assessFeeds, assessHealth, dispatchFetch, feedStatus, formatHealthAlert, healthKey, type FeedRow, type SourceRow } from "../worker/ops";
 
 const NOW = Date.parse("2026-12-14T12:00:00Z");
 const ago = (h: number) => new Date(NOW - h * 3600_000).toISOString();
@@ -10,7 +10,7 @@ const row = (source: string, runH: number | null, okH: number | null, status = "
 describe("assessHealth", () => {
   it("is healthy when every source succeeded recently", () => {
     const h = assessHealth([row("nvd", 1, 1), row("rss", 1, 1)], NOW, 6);
-    expect(h).toEqual({ stalled: false, failing: [] });
+    expect(h).toEqual({ stalled: false, failing: [], feeds: [] });
     expect(healthKey(h)).toBe("");
   });
   it("flags a source that runs but keeps failing", () => {
@@ -34,12 +34,12 @@ describe("assessHealth", () => {
 
 describe("formatHealthAlert", () => {
   it("escapes source status text", () => {
-    const text = formatHealthAlert({ stalled: false, failing: [{ source: "rss", last_success: null, status: "error: <b>x</b>" }] }, 6);
+    const text = formatHealthAlert({ stalled: false, feeds: [], failing: [{ source: "rss", last_success: null, status: "error: <b>x</b>" }] }, 6);
     expect(text).toContain("&lt;b&gt;x&lt;/b&gt;");
     expect(text).not.toContain("<b>x</b>");
   });
   it("announces recovery", () => {
-    expect(formatHealthAlert({ stalled: false, failing: [] }, 6)).toContain("normal");
+    expect(formatHealthAlert({ stalled: false, feeds: [], failing: [] }, 6)).toContain("normal");
   });
 });
 
@@ -62,5 +62,34 @@ describe("dispatchFetch", () => {
   it("reports API errors", async () => {
     const f = vi.fn(async () => new Response("no", { status: 403 }));
     expect(await dispatchFetch({ GH_DISPATCH_TOKEN: "t", GH_REPO: "a/b" } as never, f as never)).toEqual({ dispatched: false, reason: "github 403" });
+  });
+});
+
+describe("feed health (phase 3)", () => {
+  const feed = (name: string, o: Partial<FeedRow> = {}): FeedRow => ({
+    source: "rss", feed: name, category: "news", checked_at: ago(1), entries: 10, newest_at: ago(5),
+    last_new_at: ago(5), last_count: 0, stale_days: 3, error: null, ...o,
+  });
+  it("classifies feeds", () => {
+    expect(feedStatus(feed("a"), NOW)).toBe("ok");
+    expect(feedStatus(feed("a", { newest_at: ago(24 * 4) }), NOW)).toBe("stale");
+    expect(feedStatus(feed("a", { newest_at: ago(24 * 4), stale_days: 60 }), NOW)).toBe("ok");
+    expect(feedStatus(feed("a", { entries: 0, newest_at: null }), NOW)).toBe("empty");
+    expect(feedStatus(feed("a", { error: "HTTP 403" }), NOW)).toBe("error");
+    expect(feedStatus(feed("a", { entries: null, newest_at: null }), NOW)).toBe("unknown");
+    // undated feed: judged by the last run that brought new items
+    expect(feedStatus(feed("a", { newest_at: null, last_new_at: ago(2) }), NOW)).toBe("ok");
+    expect(feedStatus(feed("a", { newest_at: null, last_new_at: null }), NOW)).toBe("stale");
+  });
+  it("drops feeds no longer configured and sorts worst first", () => {
+    const out = assessFeeds([feed("z"), feed("old", { checked_at: ago(24 * 8), error: "x" }), feed("b", { entries: 0 }), feed("c", { error: "403" })], NOW);
+    expect(out.map((f) => [f.feed, f.status])).toEqual([["c", "error"], ["b", "empty"], ["z", "ok"]]);
+  });
+  it("alerts on silent-zero feeds with a stable key", () => {
+    const h = assessHealth([row("rss", 1, 1)], NOW, 6, [feed("ok"), feed("techinasia", { newest_at: "2026-10-01T00:00:00Z" })]);
+    expect(h.feeds).toEqual([{ feed: "techinasia", status: "stale", newest_at: "2026-10-01T00:00:00Z", error: null }]);
+    expect(healthKey(h)).toBe(";feeds:techinasia=stale");
+    const text = formatHealthAlert(h, 6);
+    expect(text).toContain("<b>techinasia</b>: basi (entri terbaru 2026-10-01)");
   });
 });

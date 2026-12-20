@@ -2,7 +2,7 @@
 // fetcher) so the UI can be tried on GitHub Pages without Cloudflare Access. Marks and watchlist edits
 // live only in this tab's memory.
 import { decorate, facets, highlights, queryItems, stats, topTags, type LocalState, type Snapshot } from "./demoQuery";
-import type { Facets, Filters, Highlights, Item, Stats, WatchTerm } from "./types";
+import type { Facets, Filters, HealthReport, Highlights, Item, Stats, WatchTerm } from "./types";
 import type { TimeWindow } from "./filters";
 
 export const IS_DEMO = import.meta.env.VITE_DEMO === "1";
@@ -50,6 +50,12 @@ export const demoApi = {
   highlights: async (): Promise<Highlights> => {
     const { items, now } = await view();
     return highlights(items, now);
+  },
+  // The snapshot carries each source's last run but not per-feed health (that is ops data of the private
+  // dashboard); the panel shows sources only.
+  health: async (): Promise<HealthReport> => {
+    const s = await load();
+    return { stale_hours: 6, stalled: false, failing: [], sources: s.sources, feeds: [] };
   },
   facets: async (): Promise<Facets> => {
     const { items, now } = await view();

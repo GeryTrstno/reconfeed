@@ -1,6 +1,6 @@
 import { demoApi, IS_DEMO } from "./demo";
 import { itemsParams, statsParams, type TimeWindow } from "./filters";
-import type { Facets, Filters, Highlights, Item, Stats, WatchTerm } from "./types";
+import type { Facets, Filters, HealthReport, Highlights, Item, Stats, WatchTerm } from "./types";
 
 export interface SetupInfo {
   detected: { team_domain?: string; aud?: string };
@@ -52,6 +52,7 @@ const liveApi = {
   items: (f: Filters, offset = 0) => req<{ items: Item[]; next_offset: number | null }>(`/items?${itemsParams(f, offset)}`),
   stats: (w: TimeWindow) => req<Stats>(`/stats?${statsParams(w)}`),
   highlights: () => req<Highlights>("/highlights"),
+  health: () => req<HealthReport>("/health"),
   facets: () => req<Facets>("/facets"),
   tags: () => req<{ tag: string; n: number }[]>("/tags"),
   setRead: (id: string, on: boolean) => req(`/items/${encodeURIComponent(id)}/read`, { method: on ? "PUT" : "DELETE" }),

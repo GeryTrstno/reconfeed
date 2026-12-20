@@ -48,3 +48,6 @@ jobs:
       - run: npx vite build   # public demo build (GitHub Pages)
         env:
           VITE_DEMO: "1"
+      # UI smoke test: demo build + fixture snapshot, served with the production CSP (public/_headers).
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
