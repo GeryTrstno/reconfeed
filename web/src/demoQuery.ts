@@ -79,7 +79,7 @@ export function queryItems(items: Item[], f: Filters, now: Date, offset = 0): { 
     if (bookmarked) {
       if (!i.bookmarked_at) return false;
     } else if (f.tab === "all") {
-      if (!MIXED_FEED.includes(i.category)) return false;
+      if (!tokens.length && !MIXED_FEED.includes(i.category)) return false;
     } else if (i.category !== f.tab) return false;
 
     if (events) {
@@ -91,7 +91,8 @@ export function queryItems(items: Item[], f: Filters, now: Date, offset = 0): { 
 
     if (tokens.length) {
       const text = `${i.id} ${i.title} ${i.summary ?? ""} ${i.tags.join(" ")}`.toLowerCase();
-      if (!tokens.every((tok) => text.includes(tok))) return false;
+      const bySource = i.source.replace(/-/g, "") === f.q.toLowerCase().replace(/[^a-z0-9]/g, "");
+      if (!bySource && !tokens.every((tok) => text.includes(tok))) return false;
     }
     if (tags.size && !i.tags.some((x) => tags.has(x))) return false;
     if (sources.size && !sources.has(i.source)) return false;

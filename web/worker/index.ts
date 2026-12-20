@@ -120,7 +120,13 @@ app.get("/stats", async (c) => {
       AND coalesce(published_at, fetched_at) >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 days')`),
     db.prepare("SELECT source, last_run, last_success, last_status, last_count FROM fetch_state ORDER BY source"),
   ]);
-  return c.json({ categories: cats.results, critical_24h: (crit.results[0] as { n: number })?.n ?? 0, sources: sources.results });
+  // Feeds that need a look (stale/empty/failing), so the sidebar footer doesn't say "all OK" while a feed
+  // has silently stopped publishing.
+  const { assessedFeeds } = await loadHealth(db);
+  const feed_issues = assessedFeeds
+    .filter((f) => f.status !== "ok" && f.status !== "unknown")
+    .map((f) => ({ feed: f.feed, status: f.status }));
+  return c.json({ categories: cats.results, critical_24h: (crit.results[0] as { n: number })?.n ?? 0, sources: sources.results, feed_issues });
 });
 
 // Settings > Kesehatan sumber: every source's last run plus per-feed health (silent-zero feeds show up).

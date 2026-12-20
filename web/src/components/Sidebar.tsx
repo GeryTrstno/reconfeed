@@ -1,5 +1,5 @@
 import { Bookmark, Briefcase, Bug, Flag, SlidersHorizontal, TrendingUp, LayoutGrid, Newspaper, Settings, ShieldAlert, Star, CircleDot, Flame, type LucideIcon } from "lucide-react";
-import { relTime } from "../format";
+import { relTime, sourceLabel } from "../format";
 import type { Filters, Stats } from "../types";
 
 export const NAV: { key: Filters["tab"]; label: string; icon: LucideIcon }[] = [
@@ -70,6 +70,8 @@ export function Sidebar({ f, stats, tags, counts, update, openSettings, openFilt
   const sources = stats?.sources ?? [];
   const healthy = sources.filter((s) => s.last_status === "ok").length;
   const lastRun = sources.map((s) => s.last_run).sort().at(-1) ?? null;
+  const feedIssues = stats?.feed_issues ?? [];
+  const allOk = healthy === sources.length && !feedIssues.length;
 
   return (
     <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-slate-800/80 bg-[#0a101d] lg:flex">
@@ -171,10 +173,15 @@ export function Sidebar({ f, stats, tags, counts, update, openSettings, openFilt
           Pengaturan & watchlist
         </button>
         {sources.length > 0 && (
-          <p className="mt-1 flex items-center gap-2 px-3 text-xs text-slate-500">
-            <span className={`size-1.5 rounded-full ${healthy === sources.length ? "bg-emerald-400" : "bg-amber-400"}`} />
+          <button
+            onClick={openSettings}
+            className="mt-1 flex w-full flex-wrap items-center gap-x-2 px-3 text-left text-xs text-slate-500 hover:text-slate-300"
+            title={feedIssues.length ? `Feed perlu dicek: ${feedIssues.map((f) => sourceLabel(f.feed)).join(", ")}` : undefined}
+          >
+            <span className={`size-1.5 rounded-full ${allOk ? "bg-emerald-400" : "bg-amber-400"}`} />
             {healthy}/{sources.length} sumber OK · {relTime(lastRun)}
-          </p>
+            {feedIssues.length > 0 && <span className="text-amber-300">· {feedIssues.length} feed perlu dicek</span>}
+          </button>
         )}
       </div>
     </aside>

@@ -66,6 +66,8 @@ export interface Stats {
   categories: { category: Category; total: number; unread: number }[];
   critical_24h: number;
   sources: { source: string; last_run: string; last_success: string | null; last_status: string; last_count: number }[];
+  /** Feeds that are stale, empty or failing (absent in the demo). */
+  feed_issues?: { feed: string; status: FeedStatus }[];
 }
 
 export interface WatchTerm {
