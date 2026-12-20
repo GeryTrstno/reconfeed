@@ -24,6 +24,18 @@ const MIXED_FEED = ["cve", "news"];
 const DAY = 86400_000;
 const sortAt = (i: { published_at: string | null; fetched_at: string }) => Date.parse(i.published_at ?? i.fetched_at);
 
+/** Cluster members (other outlets' copies of a story) whose lead item is in the snapshot. */
+function members(items: Item[]): Map<string, Item[]> {
+  const ids = new Set(items.map((i) => i.id));
+  const out = new Map<string, Item[]>();
+  for (const i of items) {
+    if (!i.cluster_lead || i.cluster_lead === i.id || !ids.has(i.cluster_lead)) continue;
+    out.set(i.cluster_lead, [...(out.get(i.cluster_lead) ?? []), i]);
+  }
+  return out;
+}
+const memberIds = (m: Map<string, Item[]>) => new Set([...m.values()].flat().map((i) => i.id));
+
 /** Priority and critical flags, exactly as the v_items view computes them. */
 export function decorate(raw: RawItem, terms: WatchTerm[], state: LocalState): Item {
   const text = watchText(raw.title, raw.summary, raw.tags);
@@ -58,8 +70,12 @@ export function queryItems(items: Item[], f: Filters, now: Date, offset = 0): { 
   const sev = new Set(f.severity);
   const tags = new Set(f.tags.map((x) => x.toLowerCase()));
   const sources = new Set(f.sources);
+  // One card per story, like the API: not in bookmarks/events, a search or a source filter.
+  const clusters = members(items);
+  const hidden = !bookmarked && !events && !tokens.length && !sources.size ? memberIds(clusters) : new Set<string>();
 
   const out = items.filter((i) => {
+    if (hidden.has(i.id)) return false;
     if (bookmarked) {
       if (!i.bookmarked_at) return false;
     } else if (f.tab === "all") {
@@ -100,7 +116,15 @@ export function queryItems(items: Item[], f: Filters, now: Date, offset = 0): { 
           ? b.priority - a.priority || sortAt(b) - sortAt(a)
           : sortAt(b) - sortAt(a),
   );
-  const page = out.slice(offset, offset + PAGE_SIZE);
+  const page = out.slice(offset, offset + PAGE_SIZE).map((i) => {
+    const m = clusters.get(i.id);
+    if (!m) return i;
+    const related = [...m]
+      .sort((a, b) => sortAt(a) - sortAt(b))
+      .slice(0, 10)
+      .map((r) => ({ id: r.id, source: r.source, title: r.title, url: r.url, published_at: r.published_at ?? r.fetched_at }));
+    return { ...i, related };
+  });
   return { items: page, next_offset: offset + PAGE_SIZE < out.length ? offset + PAGE_SIZE : null };
 }
 
@@ -116,7 +140,9 @@ const inWindow = (i: Item, t: number, w: TimeWindow) =>
 export function stats(items: Item[], sources: Stats["sources"], now: Date, w: TimeWindow = { days: 14, from: "", to: "" }): Stats {
   const t = now.getTime();
   const cats = new Map<string, { category: Item["category"]; total: number; unread: number }>();
+  const folded = memberIds(members(items));
   for (const i of items) {
+    if (folded.has(i.id)) continue;
     if (i.category === "event" ? !upcoming(i, t) : !inWindow(i, t, w)) continue;
     const c = cats.get(i.category) ?? { category: i.category, total: 0, unread: 0 };
     c.total++;

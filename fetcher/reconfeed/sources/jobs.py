@@ -2,7 +2,12 @@
 
   * Remote OK   https://remoteok.com/api           (terms: link back to the job on Remote OK, name it as source)
   * Remotive    https://remotive.com/api/remote-jobs (terms: link back, name Remotive; only a few calls a day)
+  * Himalayas  https://himalayas.app/jobs/api/search (terms: link back to the job on Himalayas)
   * HN "Ask HN: Who is hiring?" monthly thread via the official HN Algolia API
+
+Remote OK's `tags=` filter stopped working in Dec 2026 (it answers with only the legal notice), so the
+plain feed of the latest listings is read and filtered here. Remotive's public API shrank to a dozen
+listings without security roles and is disabled in sources.yaml.
 
 Every listing links to the original posting; nothing is re-published elsewhere.
 """
@@ -14,12 +19,13 @@ import re
 from datetime import UTC, datetime, timedelta
 
 from ..models import Item, clean_text, iso, parse_iso
-from . import Context
+from . import Context, report_feed
 
 log = logging.getLogger(__name__)
 
 REMOTEOK = "https://remoteok.com/api"
 REMOTIVE = "https://remotive.com/api/remote-jobs"
+HIMALAYAS = "https://himalayas.app/jobs/api/search"
 HN_SEARCH = "https://hn.algolia.com/api/v1/search_by_date"
 
 # Role keywords -> tag. Order matters only for readability; every match adds its tag.
@@ -75,7 +81,16 @@ def _job(src: str, jid, title: str, company: str | None, url: str | None, publis
     )
 
 
-def parse_remoteok(data: list[dict], since: datetime) -> list[Item]:
+def _count(stats: dict | None, ts: datetime | None) -> None:
+    """Feed-health stats: security listings seen before the since-filter, and the newest one's time."""
+    if stats is None:
+        return
+    stats["entries"] = stats.get("entries", 0) + 1
+    if ts and (stats.get("newest") is None or ts > stats["newest"]):
+        stats["newest"] = ts
+
+
+def parse_remoteok(data: list[dict], since: datetime, stats: dict | None = None) -> list[Item]:
     out = []
     for j in data:
         if "position" not in j:  # the first element is the legal notice
@@ -84,6 +99,7 @@ def parse_remoteok(data: list[dict], since: datetime) -> list[Item]:
         if not is_security(j["position"], tags):
             continue
         ts = parse_iso(j.get("date")) or (datetime.fromtimestamp(j["epoch"], tz=UTC) if j.get("epoch") else None)
+        _count(stats, ts)
         if ts and ts < since:
             continue
         out.append(_job(
@@ -95,12 +111,13 @@ def parse_remoteok(data: list[dict], since: datetime) -> list[Item]:
     return out
 
 
-def parse_remotive(data: dict, since: datetime) -> list[Item]:
+def parse_remotive(data: dict, since: datetime, stats: dict | None = None) -> list[Item]:
     out = []
     for j in data.get("jobs") or []:
         if not is_security(j.get("title", ""), j.get("tags")):
             continue
         ts = parse_iso(j.get("publication_date"))
+        _count(stats, ts)
         if ts and ts < since:
             continue
         out.append(_job(
@@ -111,13 +128,43 @@ def parse_remotive(data: dict, since: datetime) -> list[Item]:
     return out
 
 
+def _epoch(v) -> datetime | None:
+    try:
+        return datetime.fromtimestamp(int(v), tz=UTC) if v not in (None, "") else None
+    except (TypeError, ValueError, OSError):
+        return parse_iso(str(v))
+
+
+def parse_himalayas(data: dict, since: datetime, stats: dict | None = None) -> list[Item]:
+    out = []
+    for j in data.get("jobs") or []:
+        title = j.get("title") or ""
+        cats = [str(c).replace("-", " ") for c in j.get("categories") or []]
+        if not title or not is_security(title):  # search hits on "security" in descriptions too
+            continue
+        ts = _epoch(j.get("pubDate"))
+        _count(stats, ts)
+        if ts and ts < since:
+            continue
+        locs = [str(x) for x in j.get("locationRestrictions") or []]
+        location = "Worldwide" if not locs else ", ".join(locs[:3]) + (f" +{len(locs) - 3}" if len(locs) > 3 else "")
+        jid = (j.get("guid") or j.get("applicationLink") or title).rstrip("/").rsplit("/", 1)[-1][:80]
+        out.append(_job(
+            "himalayas", f"{j.get('companySlug') or 'x'}:{jid}", title, j.get("companyName"),
+            j.get("guid") or j.get("applicationLink"), ts, location,
+            _salary(j.get("minSalary"), j.get("maxSalary")), j.get("description"), [],
+            {"seniority": (j.get("seniority") or [None])[0], "categories": cats[:5], "via": "Himalayas"},
+        ))
+    return out
+
+
 def _split_first(html: str) -> tuple[str, str, str]:
     """Split an HN comment into (first line, separator, rest)."""
     m = re.search(r"<p>|\n", html)
     return (html[:m.start()], m.group(0), html[m.end():]) if m else (html, "", "")
 
 
-def parse_hn(story_id: str, hits: list[dict], since: datetime) -> list[Item]:
+def parse_hn(story_id: str, hits: list[dict], since: datetime, stats: dict | None = None) -> list[Item]:
     """Top-level comments of the hiring thread; the first line is usually `Company | Role | Location | ...`."""
     out = []
     for h in hits:
@@ -130,6 +177,7 @@ def parse_hn(story_id: str, hits: list[dict], since: datetime) -> list[Item]:
         if not first or not is_security(first):
             continue
         ts = parse_iso(h.get("created_at"))
+        _count(stats, ts)
         if ts and ts < since:
             continue
         parts = [p.strip() for p in first.split("|")]
@@ -158,26 +206,40 @@ def fetch(ctx: Context) -> list[Item]:
     def run(key: str, hours: float, fn) -> None:
         if not cfg.get(key, {}).get("enabled", True) or not _due(ctx, key, hours):
             return
+        stats: dict = {}
+        stale = cfg.get(key, {}).get("stale_days")
         try:
-            items = fn()
+            items = fn(stats)
             ctx.state[key] = {"last_fetch": iso(ctx.now)}
-            log.info("jobs %s: %d items", key, len(items))
+            log.info("jobs %s: %d items (%d security listings, newest %s)", key, len(items),
+                     stats.get("entries", 0), iso(stats.get("newest")) or "-")
+            report_feed(ctx, key, "job", entries=stats.get("entries", 0), newest=stats.get("newest"),
+                        new=len(items), stale_days=stale)
             out.extend(items)
         except Exception as exc:
             log.warning("jobs %s failed: %s", key, exc)
             errors.append(f"{key}: {exc}")
+            report_feed(ctx, key, "job", entries=None, newest=None, new=0, error=str(exc), stale_days=stale)
 
-    def remoteok():
-        resp = ctx.client.get(REMOTEOK, params={"tags": "security"}, min_interval=5)
+    def remoteok(stats):
+        resp = ctx.client.get(REMOTEOK, min_interval=5)
         resp.raise_for_status()
-        return parse_remoteok(resp.json(), since)
+        return parse_remoteok(resp.json(), since, stats)
 
-    def remotive():
+    def remotive(stats):
         resp = ctx.client.get(REMOTIVE, params={"search": "security", "limit": 100}, min_interval=5)
         resp.raise_for_status()
-        return parse_remotive(resp.json(), since)
+        return parse_remotive(resp.json(), since, stats)
 
-    def hn():
+    def himalayas(stats):
+        items: list[Item] = []
+        for page in (1, 2):  # 20 per page, newest first
+            resp = ctx.client.get(HIMALAYAS, params={"q": "security", "page": page}, min_interval=3)
+            resp.raise_for_status()
+            items += parse_himalayas(resp.json(), since, stats)
+        return items
+
+    def hn(stats):
         resp = ctx.client.get(HN_SEARCH, params={"tags": "story,author_whoishiring", "hitsPerPage": 10})
         resp.raise_for_status()
         story = next((s for s in resp.json().get("hits", [])
@@ -187,10 +249,11 @@ def fetch(ctx: Context) -> list[Item]:
         resp = ctx.client.get(HN_SEARCH, params={"tags": f"comment,story_{story['objectID']}", "hitsPerPage": 1000})
         resp.raise_for_status()
         # The thread runs for a month; keep all of it, not just since the last run.
-        return parse_hn(story["objectID"], resp.json().get("hits", []), ctx.now - timedelta(days=35))
+        return parse_hn(story["objectID"], resp.json().get("hits", []), ctx.now - timedelta(days=35), stats)
 
     run("remoteok", cfg.get("remoteok", {}).get("every_hours", 2), remoteok)
     run("remotive", cfg.get("remotive", {}).get("every_hours", 8), remotive)  # Remotive asks for few calls/day
+    run("himalayas", cfg.get("himalayas", {}).get("every_hours", 6), himalayas)
     run("hn", cfg.get("hn", {}).get("every_hours", 6), hn)
     ctx.state["_errors"] = errors
     return out

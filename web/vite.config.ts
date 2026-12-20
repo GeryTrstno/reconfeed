@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
@@ -60,4 +61,6 @@ export default defineConfig({
     }),
   ],
   server: { proxy: { "/api": "http://localhost:8787" } },
+  // e2e/ holds the Playwright smoke test (npm run e2e), not vitest suites.
+  test: { exclude: ["node_modules/**", "dist/**", "dist-demo/**", "e2e/**"] },
 });

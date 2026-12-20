@@ -1,4 +1,4 @@
-import { Bookmark, BookmarkCheck, Briefcase, Bug, CalendarDays, Check, ExternalLink, Flag, Newspaper, PanelRightOpen, ShieldAlert, TrendingUp, Undo2 } from "lucide-react";
+import { Bookmark, BookmarkCheck, Briefcase, Bug, CalendarDays, Check, ExternalLink, Flag, Layers, Newspaper, PanelRightOpen, ShieldAlert, TrendingUp, Undo2 } from "lucide-react";
 import { bountyLabel, cvssClass, relTime, safeHref, sourceLabel, wib } from "../format";
 import type { Item } from "../types";
 
@@ -75,6 +75,27 @@ export function ItemCard({ item, onOpen, onToggleRead, onToggleBookmark, onTag, 
       )}
 
       {item.summary && <p className="mt-1.5 line-clamp-3 text-sm text-slate-400">{item.summary}</p>}
+
+      {!!item.related?.length && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs" aria-label="Diberitakan juga oleh">
+          <span className="inline-flex items-center gap-1 rounded-md bg-violet-500/15 px-1.5 py-0.5 font-medium text-violet-300" title="Berita yang sama dari outlet lain">
+            <Layers className="size-3" aria-hidden />+{item.related.length} sumber
+          </span>
+          {item.related.slice(0, 4).map((r) => (
+            <a
+              key={r.id}
+              href={safeHref(r.url)}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={r.title}
+              className="rounded-md bg-slate-800/80 px-1.5 py-0.5 text-slate-300 hover:text-cyan-300"
+            >
+              {sourceLabel(r.source)}
+            </a>
+          ))}
+          {item.related.length > 4 && <span className="text-slate-500">+{item.related.length - 4} lagi</span>}
+        </div>
+      )}
 
       {item.category === "bounty" && Array.isArray(item.extra.added) && item.extra.added.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1" aria-label="Target baru">

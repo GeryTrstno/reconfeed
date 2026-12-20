@@ -24,6 +24,42 @@ export interface Item {
   watch_hits: string[];
   priority: number;
   is_critical: boolean;
+  /** Other outlets' write-ups of the same story (this item leads the cluster). */
+  related?: RelatedItem[];
+  /** Demo snapshot only: id of the cluster's lead item when this item is folded into it. */
+  cluster_lead?: string;
+}
+
+export interface RelatedItem {
+  id: string;
+  source: string;
+  title: string;
+  url: string | null;
+  published_at: string | null;
+}
+
+export type FeedStatus = "ok" | "stale" | "empty" | "error" | "unknown";
+
+export interface FeedHealth {
+  source: string;
+  feed: string;
+  category: string | null;
+  checked_at: string;
+  entries: number | null;
+  newest_at: string | null;
+  last_new_at: string | null;
+  last_count: number;
+  stale_days: number;
+  error: string | null;
+  status: FeedStatus;
+}
+
+export interface HealthReport {
+  stale_hours: number;
+  stalled: boolean;
+  failing: string[];
+  sources: Stats["sources"];
+  feeds: FeedHealth[];
 }
 
 export interface Stats {

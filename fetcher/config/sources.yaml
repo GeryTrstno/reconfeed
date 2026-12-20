@@ -18,23 +18,28 @@ bounty_platforms: [hackerone, bugcrowd, intigriti, yeswehack]
 
 # Security job listings (sources/jobs.py). every_hours throttles each API independently of the cron.
 jobs:
-  remoteok: {enabled: true, every_hours: 2}
-  remotive: {enabled: true, every_hours: 8}   # Remotive asks clients to call only a few times a day
-  hn: {enabled: true, every_hours: 6}         # "Ask HN: Who is hiring?" monthly thread
+  remoteok: {enabled: true, every_hours: 2, stale_days: 30}  # security roles are rare in its latest-100 feed
+  # Remotive's public API dropped to ~13 listings with no security roles (Dec 2026); re-enable if it recovers.
+  remotive: {enabled: false, every_hours: 8}  # Remotive asks clients to call only a few times a day
+  himalayas: {enabled: true, every_hours: 6}
+  hn: {enabled: true, every_hours: 6, stale_days: 35}  # "Ask HN: Who is hiring?" monthly thread
 
+# Feed health: a feed whose newest entry is older than `stale_days` is flagged stale ("basi") in the
+# Settings > Kesehatan sumber panel and the Telegram alert. Defaults per category live in
+# reconfeed/sources/__init__.py (news/biz 3, bounty 7, job 14, cve 21 days).
 feeds:
   # --- Security news (EN)
   - {name: bleepingcomputer, url: "https://www.bleepingcomputer.com/feed/", category: news}
   - {name: thehackernews, url: "https://feeds.feedburner.com/TheHackersNews", category: news}
-  - {name: krebsonsecurity, url: "https://krebsonsecurity.com/feed/", category: news}
+  - {name: krebsonsecurity, url: "https://krebsonsecurity.com/feed/", category: news, stale_days: 14}
   - {name: securityweek, url: "https://www.securityweek.com/feed/", category: news}
   - {name: darkreading, url: "https://www.darkreading.com/rss.xml", category: news}
   # --- Research (useful for web/mobile VAPT)
-  - {name: portswigger-research, url: "https://portswigger.net/research/rss", category: news, tags: [research, web]}
-  - {name: project-zero, url: "https://googleprojectzero.blogspot.com/feeds/posts/default", category: news, tags: [research]}
+  - {name: portswigger-research, url: "https://portswigger.net/research/rss", category: news, tags: [research, web], stale_days: 60}
+  - {name: project-zero, url: "https://googleprojectzero.blogspot.com/feeds/posts/default", category: news, tags: [research], stale_days: 90}
   # --- Vendor PSIRT advisories (tab "CVE & Advisory"). `psirt: true` pulls CVSS and CVE ids from the text.
-  - {name: fortinet-psirt, url: "https://filestore.fortinet.com/fortiguard/rss/ir.xml", category: cve, psirt: true, title_prefix: Fortinet, tags: [psirt, fortinet]}
-  - {name: msrc, url: "https://api.msrc.microsoft.com/update-guide/rss", category: cve, psirt: true, tags: [psirt, microsoft]}
+  - {name: fortinet-psirt, url: "https://filestore.fortinet.com/fortiguard/rss/ir.xml", category: cve, psirt: true, title_prefix: Fortinet, tags: [psirt, fortinet], stale_days: 35}
+  - {name: msrc, url: "https://api.msrc.microsoft.com/update-guide/rss", category: cve, psirt: true, tags: [psirt, microsoft], stale_days: 35}
   - {name: cisco-psirt, url: "https://sec.cloudapps.cisco.com/security/center/psirtrss20/CiscoSecurityAdvisory.xml", category: cve, psirt: true, tags: [psirt, cisco]}
   # BSSN (bssn.go.id) has no public feed: /feed/ answers bots with an access-denied page.
   # --- Indonesian tech media
@@ -42,7 +47,10 @@ feeds:
   # Kompas Tekno has no public RSS endpoint (tekno.kompas.com/rss returns 404); kept disabled.
   - {name: kompas-tekno, url: "https://tekno.kompas.com/rss", category: news, lang: id, tags: [indonesia], enabled: false}
   # --- Bug bounty write-ups (tab "Bug Bounty")
-  - {name: infosecwriteups, url: "https://infosecwriteups.com/feed", category: bounty, tags: [writeup]}
+  # The publication feed lists only its 10 latest posts and can go a week without one, so also read
+  # Medium's "bug-bounty-writeup" tag feed, which carries write-ups from every publication.
+  - {name: infosecwriteups, url: "https://infosecwriteups.com/feed", category: bounty, tags: [writeup], stale_days: 14}
+  - {name: medium-bugbounty, url: "https://medium.com/feed/tag/bug-bounty-writeup", category: bounty, tags: [writeup]}
   # --- Business & finance, Indonesia (tab "Bisnis")
   - {name: cnbcindonesia-market, url: "https://www.cnbcindonesia.com/market/rss", category: biz, lang: id, tags: [indonesia, market]}
   - {name: cnbcindonesia-news, url: "https://www.cnbcindonesia.com/news/rss", category: biz, lang: id, tags: [indonesia]}
@@ -51,7 +59,8 @@ feeds:
   - {name: detikfinance, url: "https://finance.detik.com/rss", category: biz, lang: id, tags: [indonesia]}
   # --- Business & startups, Southeast Asia
   # Tech in Asia: www.techinasia.com/feed answers GitHub's runners with 403 (bot protection), so use
-  # its official FeedBurner mirror, which carries the same items.
+  # its official FeedBurner mirror. That mirror stopped updating on 15 Dec 2026 (newest entry); feed health
+  # flags it "basi" until it resumes. Google News RSS would work but news.google.com/robots.txt disallows /rss.
   - {name: techinasia, url: "https://feeds.feedburner.com/techinasia", category: biz, tags: [startup, asia]}
   # e27: public WordPress feed. robots.txt has no rule that blocks ReconFeedBot.
   - {name: e27, url: "https://e27.co/index_wp.php/feed/", category: biz, tags: [startup, asia]}

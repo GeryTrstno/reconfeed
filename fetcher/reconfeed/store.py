@@ -108,6 +108,32 @@ class Store:
             [source, run, success, status[:500], count, json.dumps(state, default=str)],
         )
 
+    def save_feed_health(self, source: str, checked_at: str, feeds: list[dict]) -> None:
+        """Upsert per-feed health rows. entries/newest_at of None (304 / transient failure) keep the old values."""
+        cols = 10
+        per = max(1, D1_MAX_PARAMS // cols)
+        for i in range(0, len(feeds), per):
+            chunk = feeds[i:i + per]
+            params = []
+            for f in chunk:
+                params += [source, f["feed"], f.get("category"), checked_at, f.get("entries"), f.get("newest_at"),
+                           checked_at if f.get("new") else None, int(f.get("new") or 0),
+                           int(f.get("stale_days") or 3), f.get("error")]
+            self.execute(
+                f"""INSERT INTO feed_health (source, feed, category, checked_at, entries, newest_at, last_new_at,
+                      last_count, stale_days, error)
+                    VALUES {",".join(["(" + ",".join("?" * cols) + ")"] * len(chunk))}
+                    ON CONFLICT(source, feed) DO UPDATE SET category = excluded.category,
+                      checked_at = excluded.checked_at,
+                      entries = coalesce(excluded.entries, feed_health.entries),
+                      newest_at = CASE WHEN excluded.entries IS NULL THEN feed_health.newest_at
+                                       ELSE excluded.newest_at END,
+                      last_new_at = coalesce(excluded.last_new_at, feed_health.last_new_at),
+                      last_count = excluded.last_count, stale_days = excluded.stale_days,
+                      error = excluded.error""",
+                params,
+            )
+
     def seed_watchlist(self, entries: list[dict]) -> None:
         for e in entries:
             self.execute("INSERT OR IGNORE INTO watchlist (term, kind, weight) VALUES (?, ?, ?)",

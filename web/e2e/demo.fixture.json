@@ -1,0 +1,304 @@
+{
+ "generated_at": "2026-12-20T06:00:00Z",
+ "items": [
+  {
+   "id": "cve:CVE-2026-24858",
+   "category": "cve",
+   "source": "cisa-kev",
+   "title": "Fortinet FortiOS authentication bypass",
+   "url": "https://example.com/cve-CVE-2026-24858",
+   "summary": "Authentication bypass in FortiOS SSL-VPN allows remote attackers to execute code.",
+   "lang": "en",
+   "published_at": "2026-12-19T22:00:00Z",
+   "fetched_at": "2026-12-19T22:00:00Z",
+   "tags": [
+    "kev",
+    "rce",
+    "fortinet",
+    "metasploit"
+   ],
+   "severity": "critical",
+   "cvss": 9.8,
+   "epss": 0.91,
+   "in_kev": true,
+   "has_exploit": true,
+   "event_start": null,
+   "event_end": null,
+   "extra": {
+    "kev": {
+     "due_date": "2026-12-26",
+     "vendor": "Fortinet",
+     "product": "FortiOS"
+    }
+   }
+  },
+  {
+   "id": "cve:CVE-2026-31337",
+   "category": "cve",
+   "source": "nvd",
+   "title": "Laravel framework XSS in validation messages",
+   "url": "https://example.com/cve-CVE-2026-31337",
+   "summary": null,
+   "lang": "en",
+   "published_at": "2026-12-19T10:00:00Z",
+   "fetched_at": "2026-12-19T10:00:00Z",
+   "tags": [
+    "xss",
+    "cwe-79"
+   ],
+   "severity": "medium",
+   "cvss": 6.1,
+   "epss": 0.004,
+   "in_kev": false,
+   "has_exploit": false,
+   "event_start": null,
+   "event_end": null,
+   "extra": {}
+  },
+  {
+   "id": "news:bc1",
+   "category": "news",
+   "source": "bleepingcomputer",
+   "title": "Fortinet warns of new FortiOS zero-day exploited in attacks",
+   "url": "https://example.com/news-bc1",
+   "summary": null,
+   "lang": "en",
+   "published_at": "2026-12-19T20:00:00Z",
+   "fetched_at": "2026-12-19T20:00:00Z",
+   "tags": [
+    "fortinet"
+   ],
+   "severity": null,
+   "cvss": null,
+   "epss": null,
+   "in_kev": false,
+   "has_exploit": false,
+   "event_start": null,
+   "event_end": null,
+   "extra": {}
+  },
+  {
+   "id": "news:thn1",
+   "category": "news",
+   "source": "thehackernews",
+   "title": "Fortinet Confirms Active Exploitation of Critical FortiOS Zero-Day",
+   "url": "https://example.com/news-thn1",
+   "summary": null,
+   "lang": "en",
+   "published_at": "2026-12-19T23:00:00Z",
+   "fetched_at": "2026-12-19T23:00:00Z",
+   "tags": [],
+   "severity": null,
+   "cvss": null,
+   "epss": null,
+   "in_kev": false,
+   "has_exploit": false,
+   "event_start": null,
+   "event_end": null,
+   "extra": {},
+   "cluster_lead": "news:bc1"
+  },
+  {
+   "id": "news:sw1",
+   "category": "news",
+   "source": "securityweek",
+   "title": "Fortinet Patches FortiOS Zero-Day Exploited in the Wild",
+   "url": "https://example.com/news-sw1",
+   "summary": null,
+   "lang": "en",
+   "published_at": "2026-12-20T01:00:00Z",
+   "fetched_at": "2026-12-20T01:00:00Z",
+   "tags": [],
+   "severity": null,
+   "cvss": null,
+   "epss": null,
+   "in_kev": false,
+   "has_exploit": false,
+   "event_start": null,
+   "event_end": null,
+   "extra": {},
+   "cluster_lead": "news:bc1"
+  },
+  {
+   "id": "news:krebs",
+   "category": "news",
+   "source": "krebsonsecurity",
+   "title": "Ransomware gang claims breach of hospital chain",
+   "url": "https://example.com/news-krebs",
+   "summary": null,
+   "lang": "en",
+   "published_at": "2026-12-20T03:00:00Z",
+   "fetched_at": "2026-12-20T03:00:00Z",
+   "tags": [],
+   "severity": null,
+   "cvss": null,
+   "epss": null,
+   "in_kev": false,
+   "has_exploit": false,
+   "event_start": null,
+   "event_end": null,
+   "extra": {}
+  },
+  {
+   "id": "news:id1",
+   "category": "news",
+   "source": "detikinet",
+   "title": "Kominfo blokir situs judi online baru",
+   "url": "https://example.com/news-id1",
+   "summary": null,
+   "lang": "id",
+   "published_at": "2026-12-20T02:00:00Z",
+   "fetched_at": "2026-12-20T02:00:00Z",
+   "tags": [
+    "indonesia"
+   ],
+   "severity": null,
+   "cvss": null,
+   "epss": null,
+   "in_kev": false,
+   "has_exploit": false,
+   "event_start": null,
+   "event_end": null,
+   "extra": {}
+  },
+  {
+   "id": "biz:c1",
+   "category": "biz",
+   "source": "cnbcindonesia-market",
+   "title": "IHSG Ditutup Melemah 1,2%, Asing Lepas Saham Bank Jumbo",
+   "url": "https://example.com/biz-c1",
+   "summary": null,
+   "lang": "id",
+   "published_at": "2026-12-19T09:00:00Z",
+   "fetched_at": "2026-12-19T09:00:00Z",
+   "tags": [
+    "indonesia",
+    "market"
+   ],
+   "severity": null,
+   "cvss": null,
+   "epss": null,
+   "in_kev": false,
+   "has_exploit": false,
+   "event_start": null,
+   "event_end": null,
+   "extra": {}
+  },
+  {
+   "id": "job:remoteok:1",
+   "category": "job",
+   "source": "remoteok",
+   "title": "Senior Penetration Tester \u2014 Acme",
+   "url": "https://example.com/job-remoteok-1",
+   "summary": null,
+   "lang": "en",
+   "published_at": "2026-12-18T09:00:00Z",
+   "fetched_at": "2026-12-18T09:00:00Z",
+   "tags": [
+    "pentest",
+    "remote"
+   ],
+   "severity": null,
+   "cvss": null,
+   "epss": null,
+   "in_kev": false,
+   "has_exploit": false,
+   "event_start": null,
+   "event_end": null,
+   "extra": {
+    "company": "Acme",
+    "location": "Remote",
+    "salary": "$120,000\u2013$150,000"
+   }
+  },
+  {
+   "id": "ctf:1",
+   "category": "event",
+   "source": "ctftime",
+   "title": "Example CTF 2027",
+   "url": "https://example.com/ctf-1",
+   "summary": null,
+   "lang": "en",
+   "published_at": null,
+   "fetched_at": "2026-12-19T00:00:00Z",
+   "tags": [],
+   "severity": null,
+   "cvss": null,
+   "epss": null,
+   "in_kev": false,
+   "has_exploit": false,
+   "event_start": "2027-01-10T00:00:00Z",
+   "event_end": "2027-01-12T00:00:00Z",
+   "extra": {
+    "format": "Jeopardy",
+    "weight": 25,
+    "duration_h": 48
+   }
+  },
+  {
+   "id": "bounty:h1:acme",
+   "category": "bounty",
+   "source": "hackerone",
+   "title": "Acme Corp launched a bug bounty program",
+   "url": "https://example.com/bounty-h1-acme",
+   "summary": null,
+   "lang": "en",
+   "published_at": "2026-12-19T12:00:00Z",
+   "fetched_at": "2026-12-19T12:00:00Z",
+   "tags": [],
+   "severity": null,
+   "cvss": null,
+   "epss": null,
+   "in_kev": false,
+   "has_exploit": false,
+   "event_start": null,
+   "event_end": null,
+   "extra": {
+    "kind": "new",
+    "bounty": true,
+    "targets_in_scope": 4,
+    "added": [
+     "*.acme.example"
+    ]
+   }
+  }
+ ],
+ "watchlist": [
+  {
+   "id": 1,
+   "term": "Fortinet",
+   "kind": "vendor",
+   "weight": 40
+  }
+ ],
+ "sources": [
+  {
+   "source": "nvd",
+   "last_run": "2026-12-20T06:00:00Z",
+   "last_success": "2026-12-20T06:00:00Z",
+   "last_status": "ok",
+   "last_count": 10
+  },
+  {
+   "source": "kev",
+   "last_run": "2026-12-20T06:00:00Z",
+   "last_success": "2026-12-20T06:00:00Z",
+   "last_status": "ok",
+   "last_count": 10
+  },
+  {
+   "source": "rss",
+   "last_run": "2026-12-20T06:00:00Z",
+   "last_success": "2026-12-20T06:00:00Z",
+   "last_status": "ok",
+   "last_count": 10
+  },
+  {
+   "source": "jobs",
+   "last_run": "2026-12-20T06:00:00Z",
+   "last_success": "2026-12-20T06:00:00Z",
+   "last_status": "ok",
+   "last_count": 10
+  }
+ ]
+}

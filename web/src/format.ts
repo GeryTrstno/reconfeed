@@ -38,7 +38,8 @@ export const SOURCE_LABEL: Record<string, string> = {
   signals: "Metasploit & nuclei", "epss-refresh": "EPSS (refresh harian)",
   // phase 2: bug bounty, jobs, business
   hackerone: "HackerOne", bugcrowd: "Bugcrowd", intigriti: "Intigriti", yeswehack: "YesWeHack",
-  infosecwriteups: "InfoSec Write-ups", remoteok: "Remote OK", remotive: "Remotive", "hn-hiring": "HN Who's Hiring",
+  infosecwriteups: "InfoSec Write-ups", "medium-bugbounty": "Medium #bug-bounty", remoteok: "Remote OK", remotive: "Remotive",
+  himalayas: "Himalayas", hn: "HN Who's Hiring", "hn-hiring": "HN Who's Hiring",
   "cnbcindonesia-market": "CNBC Indonesia Market", "cnbcindonesia-news": "CNBC Indonesia", "cnbcindonesia-tech": "CNBC Indonesia Tech",
   katadata: "Katadata", detikfinance: "detikFinance", techinasia: "Tech in Asia", e27: "e27", kontan: "Kontan", bisnis: "Bisnis.com",
 };

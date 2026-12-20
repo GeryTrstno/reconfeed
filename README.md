@@ -35,11 +35,13 @@ As an offensive security engineer (web, mobile, and infra VAPT), I need to know 
 - **Security & tech news**: BleepingComputer, The Hacker News, Krebs, SecurityWeek, Dark Reading, PortSwigger Research, Project Zero, and Indonesian media (detikInet). Full list in [Data sources](#data-sources).
 - **CTF events**: upcoming events from CTFtime, with WIB times, format, duration, and weight.
 - **Bug bounty**: new public programs and in-scope changes (added/removed targets) on HackerOne, Bugcrowd, Intigriti, and YesWeHack, plus bug bounty write-ups.
-- **Security jobs**: pentest, red team, AppSec, cloud security, SOC/DFIR roles from Remote OK, Remotive, and the monthly HN "Who is hiring?" thread, with salary and location.
+- **Security jobs**: pentest, red team, AppSec, cloud security, SOC/DFIR roles from Himalayas, Remote OK, and the monthly HN "Who is hiring?" thread, with salary and location.
 - **Business & finance**: Indonesian markets and economy (CNBC Indonesia, Katadata, detikFinance) and Southeast Asian startups (Tech in Asia, e27).
 - **Auto-tagging** (RCE, SQLi, SSRF, auth bypass, ransomware, supply chain, Android/iOS, funding, IPO, …) and full-text search (SQLite FTS5).
 - **Advanced filters**: severity, CVSS range, EPSS minimum, CISA KEV, public exploit, source, tags (any of), and a custom date range (WIB). Active filters show as removable chips and live in the URL, so a filtered view can be bookmarked.
-- **Read/unread, bookmarks**, "mark all read", and source health status.
+- **Story clustering**: the same story from several outlets (BleepingComputer, The Hacker News, SecurityWeek, …; CNBC Indonesia, Katadata, …) folds into one card with "+N sumber". Titles are compared by IDF-weighted overlap of word stems, so two write-ups of one zero-day merge while two different "Microsoft patches …" stories don't.
+- **Read/unread, bookmarks**, "mark all read".
+- **Source & feed health**: every RSS feed and job API records how many entries it returned and how old its newest one is, so a feed that silently stopped publishing (0 new items, no error) shows as *basi* in Settings and in the Telegram alert, instead of looking healthy.
 - **Highlights panel** on wide screens: critical CVEs, upcoming CTFs, and watchlist hits at a glance.
 - **Keyboard-driven**: `j`/`k` to move, `Enter` for details, `v` to open the source, `m` read, `b` bookmark, `/` search, `?` for help. Items that arrived since your last visit are marked *BARU*.
 - **PWA**: installable on Android and iOS, dark UI, offline view of the last loaded feed, and a "new version available" prompt after each deploy. UI in Bahasa Indonesia.
@@ -62,12 +64,13 @@ Every item comes from an official API, a published data file, or a site's own RS
 | **RSS: research** | PortSwigger Research `portswigger.net/research/rss` · Google Project Zero `googleprojectzero.blogspot.com/feeds/posts/default` | Web/mobile/exploitation research | None | Every 2 h |
 | **RSS: Indonesia** | detikInet `inet.detik.com/rss` | Indonesian tech & security news | None | Every 2 h |
 | **bounty-targets-data** (arkadiyt) | `raw.githubusercontent.com/arkadiyt/bounty-targets-data/main/data/{hackerone,bugcrowd,intigriti,yeswehack}_data.json` | Public bug bounty / VDP programs and their in-scope targets. Diffed against the previous run: new programs and scope changes become items. The first run only records a baseline. | None | Every 2 h |
-| **RSS: bug bounty write-ups** | InfoSec Write-ups `infosecwriteups.com/feed` | Write-ups | None | Every 2 h |
+| **RSS: bug bounty write-ups** | InfoSec Write-ups `infosecwriteups.com/feed` · Medium tag `medium.com/feed/tag/bug-bounty-writeup` | Write-ups | None | Every 2 h |
 | **Vendor PSIRT RSS** | Fortinet `filestore.fortinet.com/fortiguard/rss/ir.xml` · Microsoft `api.msrc.microsoft.com/update-guide/rss` · Cisco `sec.cloudapps.cisco.com/security/center/psirtrss20/CiscoSecurityAdvisory.xml` | Vendor advisories with CVSS and CVE ids (tab "CVE & Advisory") | None | Every 2 h |
 | **Metasploit module index** (Rapid7) | `raw.githubusercontent.com/rapid7/metasploit-framework/master/db/modules_metadata_base.json` | CVEs with exploit/auxiliary modules → "Metasploit" badge, exploit flag | None (ETag cached) | Every 2 h |
 | **nuclei-templates index** (ProjectDiscovery) | `raw.githubusercontent.com/projectdiscovery/nuclei-templates/main/cves.json` | CVEs with a detection template → "nuclei" badge | None (ETag cached) | Every 2 h |
-| **Remote OK API** | `remoteok.com/api?tags=security` | Remote security jobs (filtered to security roles). Each item links back to Remote OK, per its API terms. | None | Every 2 h |
-| **Remotive API** | `remotive.com/api/remote-jobs?search=security` | Remote security jobs. Links back to Remotive; called at most every 8 h as Remotive asks. | None | Every 8 h |
+| **Remote OK API** | `remoteok.com/api` | Latest remote jobs, filtered to security roles here (its `tags=` filter stopped working in Dec 2026). Each item links back to Remote OK, per its API terms. | None | Every 2 h |
+| **Himalayas API** | `himalayas.app/jobs/api/search?q=security` | Remote security jobs (security titles only). Each item links back to Himalayas. | None | Every 6 h |
+| **Remotive API** (disabled) | `remotive.com/api/remote-jobs?search=security` | Its public API shrank to ~13 listings with no security roles in Dec 2026; re-enable in `sources.yaml` if it recovers. | None | Every 8 h |
 | **HN Algolia API** | `hn.algolia.com/api/v1/search_by_date` | Security roles from the current "Ask HN: Who is hiring?" thread (headline must name a security role) | None | Every 6 h |
 | **RSS: business & finance** | CNBC Indonesia `cnbcindonesia.com/{market,news,tech}/rss` · Katadata `katadata.co.id/rss` · detikFinance `finance.detik.com/rss` · Tech in Asia `feeds.feedburner.com/techinasia` · e27 `e27.co/index_wp.php/feed/` | Markets, economy, funding, startups | None | Every 2 h |
 
@@ -207,7 +210,7 @@ npm run deploy
 - [ ] Indonesian IT events (BSSN has no public feed yet; community calendars)
 - [x] Reliability & supply-chain hardening: Worker-dispatched fetch, source health alerts, pinned actions, CodeQL, gitleaks, Scorecard
 - [ ] AI summaries (Claude Haiku) for long advisories, plus an email digest
-- [ ] Cross-outlet news clustering (same story, multiple sources)
+- [x] Phase 3: cross-outlet story clustering, per-feed health (silent-zero detection), CSP without `unsafe-inline`, Playwright UI smoke test in CI
 
 ## License
 

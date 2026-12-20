@@ -10,7 +10,7 @@ import feedparser
 import httpx
 
 from ..models import Item, canonical_url, clean_text, iso, short_hash
-from . import Context
+from . import Context, report_feed
 
 log = logging.getLogger(__name__)
 CVE_RE = re.compile(r"CVE-\d{4}-\d{4,}", re.I)
@@ -46,14 +46,25 @@ def _entry_time(entry) -> datetime | None:
 
 
 def parse_feed(content: bytes, feed: dict, since: datetime | None = None) -> list[Item]:
+    return parse_feed_stats(content, feed, since)[0]
+
+
+def parse_feed_stats(content: bytes, feed: dict, since: datetime | None = None
+                     ) -> tuple[list[Item], int, datetime | None]:
+    """Items newer than `since`, plus the number of usable entries and the newest entry's time."""
     parsed = feedparser.parse(content)
     items = []
+    entries = 0
+    newest: datetime | None = None
     for e in parsed.entries:
         link = e.get("link")
         title = clean_text(e.get("title"), 300)
         if not link or not title:
             continue
+        entries += 1
         ts = _entry_time(e)
+        if ts and (newest is None or ts > newest):
+            newest = ts
         if since and ts and ts < since:
             continue
         url = canonical_url(link)
@@ -71,7 +82,7 @@ def parse_feed(content: bytes, feed: dict, since: datetime | None = None) -> lis
                                                  if t.get("term")][:5],
             **extra_fields,
         ))
-    return items
+    return items, entries, newest
 
 
 def fetch(ctx: Context) -> list[Item]:
@@ -82,6 +93,7 @@ def fetch(ctx: Context) -> list[Item]:
         if not feed.get("enabled", True):
             continue
         st = ctx.state.setdefault(feed["name"], {})
+        cat, stale = feed.get("category", "news"), feed.get("stale_days")
         headers = {}
         if st.get("etag"):
             headers["If-None-Match"] = st["etag"]
@@ -91,21 +103,26 @@ def fetch(ctx: Context) -> list[Item]:
             resp = ctx.client.get(feed["url"], headers=headers, check_robots=True)
             if resp.status_code == 304:
                 st.update(error=None, fails=0)
+                report_feed(ctx, feed["name"], cat, entries=None, newest=None, new=0, stale_days=stale)
                 continue
             resp.raise_for_status()
-            items = parse_feed(resp.content, feed, since)
+            items, entries, newest = parse_feed_stats(resp.content, feed, since)
         except Exception as exc:  # one broken feed must not stop the rest
             fails = st["fails"] = st.get("fails", 0) + 1
             st["error"] = str(exc)[:200]
             if isinstance(exc, httpx.TransportError) and fails < FAIL_GRACE:
                 log.warning("rss %s failed (%d/%d in a row, transient): %s", feed["name"], fails, FAIL_GRACE, exc)
+                report_feed(ctx, feed["name"], cat, entries=None, newest=None, new=0, stale_days=stale)
                 continue
             log.warning("rss %s failed: %s", feed["name"], exc)
             errors.append(f"{feed['name']}: {exc}")
+            report_feed(ctx, feed["name"], cat, entries=None, newest=None, new=0, error=str(exc), stale_days=stale)
             continue
         st.update(etag=resp.headers.get("ETag"), last_modified=resp.headers.get("Last-Modified"), error=None,
                   fails=0)
-        log.info("rss %s: %d items", feed["name"], len(items))
+        log.info("rss %s: %d items (feed has %d entries, newest %s)", feed["name"], len(items), entries,
+                 iso(newest) or "undated")
+        report_feed(ctx, feed["name"], cat, entries=entries, newest=newest, new=len(items), stale_days=stale)
         out += items
     ctx.state["_errors"] = errors
     return out

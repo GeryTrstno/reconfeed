@@ -22,6 +22,7 @@ ROUTES = {
     "ctftime.org": ("ctftime.json", "application/json"),
     "remoteok.com": ("remoteok.json", "application/json"),
     "remotive.com": ("remotive.json", "application/json"),
+    "himalayas.app": ("himalayas.json", "application/json"),
 }
 
 

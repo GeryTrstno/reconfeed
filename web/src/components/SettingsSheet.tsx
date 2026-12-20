@@ -2,7 +2,97 @@ import { Activity, Send, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { relTime, sourceLabel } from "../format";
-import type { Stats, WatchTerm } from "../types";
+import type { FeedHealth, FeedStatus, HealthReport, Stats, WatchTerm } from "../types";
+
+const FEED_STATUS: Record<FeedStatus, { label: string; dot: string; hint: string }> = {
+  ok: { label: "normal", dot: "bg-emerald-400", hint: "Entri terbaru masih dalam batas wajar" },
+  stale: { label: "basi", dot: "bg-amber-400", hint: "Feed menjawab, tapi entri terbarunya sudah lama: kemungkinan berhenti update" },
+  empty: { label: "kosong", dot: "bg-amber-400", hint: "Feed menjawab tanpa entri sama sekali" },
+  error: { label: "gagal", dot: "bg-red-500", hint: "Fetch terakhir gagal" },
+  unknown: { label: "belum ada data", dot: "bg-slate-500", hint: "Belum pernah berhasil diambil" },
+};
+
+function feedDetail(f: FeedHealth): string {
+  if (f.status === "error") return f.error ?? "";
+  const parts = [];
+  if (f.entries != null) parts.push(`${f.entries} entri`);
+  if (f.newest_at) parts.push(`terbaru ${relTime(f.newest_at)}`);
+  parts.push(f.last_new_at ? `item baru ${relTime(f.last_new_at)}` : "belum pernah ada item baru");
+  return parts.join(" · ");
+}
+
+/** Per-source last run plus per-feed health, so a feed that silently stopped publishing is visible. */
+function SourceHealth({ open, stats }: { open: boolean; stats: Stats | null }) {
+  const [health, setHealth] = useState<HealthReport | null>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    if (!open) return;
+    api.health().then(setHealth).catch((e) => setErr(String(e)));
+  }, [open]);
+  const sources = health?.sources ?? stats?.sources ?? [];
+  const failing = new Set(health?.failing ?? []);
+  const feeds = health?.feeds ?? [];
+  const problems = feeds.filter((f) => f.status !== "ok").length;
+
+  return (
+    <section className="mb-7">
+      <h3 className="mb-1 flex items-center gap-2 font-medium">
+        <Activity className="size-4" /> Kesehatan sumber
+      </h3>
+      {health?.stalled && (
+        <p className="mb-2 rounded-lg border border-red-500/40 bg-red-950/30 px-3 py-2 text-sm text-red-200">
+          Tidak ada fetch dalam {health.stale_hours} jam terakhir. Cek workflow <i>fetch</i> di GitHub Actions.
+        </p>
+      )}
+      <ul className="mb-4 space-y-1.5 text-sm">
+        {sources.map((s) => {
+          const ok = s.last_status === "ok" && !failing.has(s.source);
+          const partial = s.last_status?.startsWith("partial");
+          return (
+            <li key={s.source} className="flex items-center gap-2">
+              <span className={`size-2 shrink-0 rounded-full ${ok ? "bg-emerald-400" : partial ? "bg-amber-400" : "bg-red-500"}`} />
+              <span className="font-medium">{sourceLabel(s.source)}</span>
+              <span className="ml-auto text-xs text-slate-500" title={s.last_status}>
+                {s.last_count} item · {relTime(s.last_run)}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {feeds.length > 0 && (
+        <>
+          <h4 className="mb-2 text-xs font-semibold tracking-wide text-slate-400 uppercase">
+            Feed ({feeds.length}){problems > 0 && <span className="ml-1.5 normal-case text-amber-300">· {problems} perlu dicek</span>}
+          </h4>
+          <ul className="divide-y divide-slate-800 rounded-lg border border-slate-800 text-sm" aria-label="Kesehatan feed">
+            {feeds.map((f) => {
+              const st = FEED_STATUS[f.status];
+              return (
+                <li key={`${f.source}:${f.feed}`} className="px-3 py-2" data-feed={f.feed} data-status={f.status}>
+                  <div className="flex items-center gap-2">
+                    <span className={`size-2 shrink-0 rounded-full ${st.dot}`} title={st.hint} />
+                    <span className="font-medium">{sourceLabel(f.feed)}</span>
+                    <span className={`ml-auto text-xs ${f.status === "ok" ? "text-slate-500" : "text-amber-300"}`} title={st.hint}>
+                      {st.label}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 truncate pl-4 text-xs text-slate-500" title={feedDetail(f)}>
+                    {feedDetail(f)}
+                  </p>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="mt-2 text-xs text-slate-500">
+            "Basi" = entri terbaru lebih tua dari batas feed itu (berita 3 hari, riset/PSIRT lebih longgar). Atur di{" "}
+            <code>sources.yaml</code> lewat <code>stale_days</code>.
+          </p>
+        </>
+      )}
+      {err && <p className="text-xs text-red-400">{err}</p>}
+    </section>
+  );
+}
 
 export function SettingsSheet({ open, onClose, stats, onChanged }: { open: boolean; onClose: () => void; stats: Stats | null; onChanged: () => void }) {
   const [terms, setTerms] = useState<WatchTerm[]>([]);
@@ -86,26 +176,7 @@ export function SettingsSheet({ open, onClose, stats, onChanged }: { open: boole
           </ul>
         </section>
 
-        <section className="mb-7">
-          <h3 className="mb-3 flex items-center gap-2 font-medium">
-            <Activity className="size-4" /> Status sumber
-          </h3>
-          <ul className="space-y-1.5 text-sm">
-            {stats?.sources.map((s) => {
-              const ok = s.last_status === "ok";
-              const partial = s.last_status?.startsWith("partial");
-              return (
-                <li key={s.source} className="flex items-center gap-2">
-                  <span className={`size-2 rounded-full ${ok ? "bg-emerald-400" : partial ? "bg-amber-400" : "bg-red-500"}`} />
-                  <span className="font-medium">{sourceLabel(s.source)}</span>
-                  <span className="ml-auto text-xs text-slate-500" title={s.last_status}>
-                    {s.last_count} item · {relTime(s.last_run)}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
+        <SourceHealth open={open} stats={stats} />
 
         <section>
           <h3 className="mb-3 font-medium">Digest harian</h3>
