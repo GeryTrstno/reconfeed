@@ -27,6 +27,7 @@ DROP INDEX IF EXISTS idx_items_pub;
 CREATE INDEX IF NOT EXISTS idx_items_cat_sort ON items(category, coalesce(published_at, fetched_at));
 CREATE INDEX IF NOT EXISTS idx_items_sort ON items(coalesce(published_at, fetched_at));
 CREATE INDEX IF NOT EXISTS idx_items_event ON items(event_start);
+CREATE INDEX IF NOT EXISTS idx_items_fetched ON items(fetched_at);  -- "what arrived since": saved filters, alerts
 
 CREATE VIRTUAL TABLE IF NOT EXISTS items_fts USING fts5(
   title, summary, tags, content='items', content_rowid='rowid'
@@ -51,6 +52,7 @@ CREATE TABLE IF NOT EXISTS item_state (
   read_at       TEXT,
   bookmarked_at TEXT
 );
+CREATE INDEX IF NOT EXISTS idx_item_state_bookmark ON item_state(bookmarked_at) WHERE bookmarked_at IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS watchlist (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
