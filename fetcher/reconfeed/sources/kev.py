@@ -22,7 +22,7 @@ def parse(entry: dict) -> Item:
         published_at=added, in_kev=True, tags=tags,
         extra={"cve": cve, "kev": {"vendor": entry.get("vendorProject"), "product": entry.get("product"),
                "date_added": entry.get("dateAdded"), "due_date": entry.get("dueDate"),
-               "action": entry.get("requiredAction")}},
+               "action": entry.get("requiredAction"), "name": entry.get("vulnerabilityName")}},
     )
 
 
@@ -32,7 +32,9 @@ def fetch(ctx: Context) -> list[Item]:
     # Only emit recently added entries; older ones are flagged via NVD's cisaExploitAdd field.
     cutoff = ctx.since - timedelta(days=2)
     out = []
-    for entry in resp.json().get("vulnerabilities", []):
+    catalogue = resp.json().get("vulnerabilities", [])
+    ctx.shared["kev"] = {e["cveID"]: e for e in catalogue}
+    for entry in catalogue:
         added = parse_iso(entry.get("dateAdded"))
         if added and added >= cutoff:
             out.append(parse(entry))

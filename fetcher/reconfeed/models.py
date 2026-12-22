@@ -81,6 +81,31 @@ def clean_text(html: str | None, limit: int = 500) -> str | None:
     return cut.rstrip(".,;: ") + "…"
 
 
+def compact_json(value) -> str:
+    """JSON the way SQLite's own functions write it. The upsert compares what it would store with what is
+    there and skips identical rows, so formatting must not differ between Python and json_patch()."""
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def drop_none(value):
+    """`null` in a JSON merge patch means "delete this key": a source that does not know a value must leave it
+    out instead of erasing what another source stored."""
+    if isinstance(value, dict):
+        return {k: drop_none(v) for k, v in value.items() if v is not None}
+    return value
+
+
+def merge_extra(first: dict, second: dict) -> dict:
+    """`first` wins per key; nested objects (kev, ssvc) are combined the same way."""
+    out = {**second, **first}
+    for k in first.keys() & second.keys():
+        if isinstance(first[k], dict) and isinstance(second[k], dict):
+            out[k] = merge_extra(first[k], second[k])
+        elif first[k] is None:
+            out[k] = second[k]
+    return out
+
+
 @dataclass
 class Item:
     id: str
@@ -120,15 +145,15 @@ class Item:
         self.in_kev = self.in_kev or other.in_kev
         self.has_exploit = self.has_exploit or other.has_exploit
         self.tags = sorted(set(self.tags) | set(other.tags))
-        self.extra = {**other.extra, **self.extra}
+        self.extra = merge_extra(self.extra, other.extra)
         return self
 
     def row(self) -> tuple:
         return (
             self.id, self.category, self.source, self.title[:500], self.url, self.summary, self.lang,
-            self.published_at, self.updated_at, self.fetched_at, json.dumps(sorted(set(self.tags))),
+            self.published_at, self.updated_at, self.fetched_at, compact_json(sorted(set(self.tags))),
             self.severity, self.cvss, self.epss, int(self.in_kev), int(self.has_exploit),
-            self.event_start, self.event_end, json.dumps(self.extra, ensure_ascii=False),
+            self.event_start, self.event_end, compact_json(drop_none(self.extra)),
         )
 
 

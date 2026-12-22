@@ -21,35 +21,53 @@ D1_MAX_PARAMS = 100
 # Which source "wins" the title for a merged CVE record (higher = preferred).
 _RANK = "CASE {t}.source WHEN 'ghsa' THEN 3 WHEN 'cisa-kev' THEN 2 WHEN 'nvd' THEN 1 ELSE 0 END"
 _WINS = f"{_RANK.format(t='excluded')} >= {_RANK.format(t='items')}"
-_UPSERT_SET = f"""
-  title = CASE WHEN {_WINS} THEN excluded.title ELSE items.title END,
-  source = CASE WHEN {_WINS} THEN excluded.source ELSE items.source END,
-  url = coalesce(items.url, excluded.url),
-  summary = coalesce(excluded.summary, items.summary),
-  published_at = coalesce(items.published_at, excluded.published_at),
-  updated_at = coalesce(excluded.updated_at, items.updated_at),
-  tags = (SELECT json_group_array(value) FROM (
-            SELECT value FROM json_each(items.tags) UNION SELECT value FROM json_each(excluded.tags))),
-  severity = coalesce(excluded.severity, items.severity),
-  cvss = CASE WHEN excluded.cvss IS NULL THEN items.cvss WHEN items.cvss IS NULL THEN excluded.cvss
-              ELSE max(items.cvss, excluded.cvss) END,
-  epss = coalesce(excluded.epss, items.epss),
-  in_kev = max(items.in_kev, excluded.in_kev),
-  has_exploit = max(items.has_exploit, excluded.has_exploit),
-  event_start = coalesce(excluded.event_start, items.event_start),
-  event_end = coalesce(excluded.event_end, items.event_end),
-  extra = json_patch(items.extra, excluded.extra)
-"""
+_HIGHER = "excluded.cvss > coalesce(items.cvss, -1)"
+# Column -> its merged value when a stored item arrives again. Every expression is stable: merging the same
+# data twice gives the same row, and two sources describing one CVE do not take turns overwriting each other.
+_MERGE = {
+    "title": f"CASE WHEN {_WINS} THEN excluded.title ELSE items.title END",
+    "source": f"CASE WHEN {_WINS} THEN excluded.source ELSE items.source END",
+    "url": "coalesce(items.url, excluded.url)",
+    "summary": f"CASE WHEN {_WINS} THEN coalesce(excluded.summary, items.summary) "
+               "ELSE coalesce(items.summary, excluded.summary) END",
+    "published_at": "coalesce(items.published_at, excluded.published_at)",
+    "tags": """(SELECT json_group_array(value) FROM (
+            SELECT value FROM json_each(items.tags) UNION SELECT value FROM json_each(excluded.tags)))""",
+    # The severity word belongs to the score that is kept.
+    "severity": f"CASE WHEN {_HIGHER} THEN coalesce(excluded.severity, items.severity) "
+                "ELSE coalesce(items.severity, excluded.severity) END",
+    "cvss": f"CASE WHEN {_HIGHER} THEN excluded.cvss ELSE items.cvss END",
+    # Scores are recalculated daily; anything smaller than this is noise (sources/epss.py uses the same step).
+    "epss": "CASE WHEN abs(excluded.epss - items.epss) < 0.005 THEN items.epss "
+            "ELSE coalesce(excluded.epss, items.epss) END",
+    "in_kev": "max(items.in_kev, excluded.in_kev)",
+    "has_exploit": "max(items.has_exploit, excluded.has_exploit)",
+    "event_start": "coalesce(excluded.event_start, items.event_start)",
+    "event_end": "coalesce(excluded.event_end, items.event_end)",
+    "extra": "json_patch(items.extra, excluded.extra)",
+}
+# Rows that would not change are skipped by the WHERE clause. Most of a run is re-delivered data (overlapping
+# time windows, whole-day GHSA queries), and D1's free tier allows 100k row writes a day.
+# `updated_at` is the source's own timestamp: written along with a real change, not a reason to write.
+_UPSERT_SET = ",\n  ".join([*(f"{c} = {e}" for c, e in _MERGE.items()),
+                            "updated_at = coalesce(excluded.updated_at, items.updated_at)"])
+_UPSERT_CHANGED = "\n  OR ".join(f"items.{c} IS NOT {e}" for c, e in _MERGE.items())
 
 
 def _upsert_sql(n_rows: int) -> str:
     row = "(" + ",".join("?" * len(COLUMNS)) + ")"
     sql = f"INSERT INTO items ({','.join(COLUMNS)}) VALUES {','.join([row] * n_rows)} "
-    sql += f"ON CONFLICT(id) DO UPDATE SET {_UPSERT_SET}"
+    sql += f"ON CONFLICT(id) DO UPDATE SET {_UPSERT_SET}\nWHERE {_UPSERT_CHANGED}"
     return sql
 
 
 class Store:
+    """rows_read / rows_written: what this run has cost so far, in D1's billing units."""
+
+    rows_read = 0
+    rows_written = 0
+    write_limit: int | None = None              # row writes per UTC day (None: no limit)
+
     def execute(self, sql: str, params: Sequence = ()) -> list[dict]:
         raise NotImplementedError
 
@@ -72,20 +90,22 @@ class Store:
         ids = [f"cve:{c}" for c in sorted(set(cve_ids))]
         for i in range(0, len(ids), D1_MAX_PARAMS):
             chunk = ids[i:i + D1_MAX_PARAMS]
-            self.execute(f"UPDATE items SET has_exploit = 1 WHERE id IN ({','.join('?' * len(chunk))})", chunk)
+            self.execute(f"UPDATE items SET has_exploit = 1 WHERE has_exploit = 0 "
+                         f"AND id IN ({','.join('?' * len(chunk))})", chunk)
 
     def flag_signal(self, cve_ids: Iterable[str], tag: str, exploit: bool = False) -> None:
         """Add `tag` (and optionally the exploit flag) to CVEs already stored in earlier runs."""
         ids = [f"cve:{c}" for c in sorted(set(cve_ids))]
-        per = D1_MAX_PARAMS - 1
-        set_exploit = ", has_exploit = 1" if exploit else ""
+        per = D1_MAX_PARAMS - 2
+        set_exploit, or_exploit = (", has_exploit = 1", " OR has_exploit = 0") if exploit else ("", "")
         for i in range(0, len(ids), per):
             chunk = ids[i:i + per]
             self.execute(
                 f"""UPDATE items SET tags = (SELECT json_group_array(value) FROM (
                       SELECT value FROM json_each(items.tags) UNION SELECT ?)){set_exploit}
-                    WHERE id IN ({','.join('?' * len(chunk))})""",
-                [tag, *chunk],
+                    WHERE (NOT EXISTS (SELECT 1 FROM json_each(items.tags) WHERE value = ?){or_exploit})
+                      AND id IN ({','.join('?' * len(chunk))})""",
+                [tag, tag, *chunk],
             )
 
     def get_state(self, source: str) -> dict:
@@ -107,6 +127,30 @@ class Store:
                  etag = excluded.etag""",
             [source, run, success, status[:500], count, json.dumps(state, default=str)],
         )
+
+    def get_kv(self, name: str) -> str | None:
+        rows = self.execute("SELECT value FROM alert_state WHERE key = ?", [name])
+        return rows[0]["value"] if rows else None
+
+    def set_kv(self, name: str, value: str) -> None:
+        self.execute(
+            """INSERT INTO alert_state (key, value, updated_at)
+               VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+               ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at""",
+            [name, value])
+
+    def writes_today(self, day: str) -> int:
+        """Row writes of earlier runs on this UTC day, as saved by save_writes()."""
+        try:
+            saved = json.loads(self.get_kv("d1_writes") or "")
+        except ValueError:
+            return 0
+        return int(saved["rows"]) if saved.get("day") == day else 0
+
+    def save_writes(self, day: str) -> int:
+        total = self.writes_today(day) + self.rows_written
+        self.set_kv("d1_writes", json.dumps({"day": day, "rows": total}))
+        return total
 
     def save_feed_health(self, source: str, checked_at: str, feeds: list[dict]) -> None:
         """Upsert per-feed health rows. entries/newest_at of None (304 / transient failure) keep the old values."""
@@ -170,6 +214,8 @@ class SQLiteStore(Store):
 class D1Store(Store):
     """Cloudflare D1 over the REST API (used from GitHub Actions)."""
 
+    write_limit = 100_000                       # free tier
+
     def __init__(self, account_id: str, database_id: str, api_token: str, client: httpx.Client | None = None):
         self.url = (f"https://api.cloudflare.com/client/v4/accounts/{account_id}"
                     f"/d1/database/{database_id}/query")
@@ -181,6 +227,10 @@ class D1Store(Store):
         if resp.status_code >= 400 or not data.get("success", False):
             raise RuntimeError(f"D1 query failed ({resp.status_code}): {data.get('errors') or resp.text[:300]}")
         results = data.get("result") or [{}]
+        for r in results:
+            meta = r.get("meta") or {}
+            self.rows_read += int(meta.get("rows_read") or 0)
+            self.rows_written += int(meta.get("rows_written") or 0)
         return results[-1].get("results") or []
 
     def executescript(self, sql: str) -> None:

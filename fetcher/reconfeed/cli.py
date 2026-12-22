@@ -18,10 +18,10 @@ from pathlib import Path
 
 import yaml
 
-from . import cluster, demo, watch
+from . import cluster, demo, kb, trends, watch
 from .http import PoliteClient
-from .models import Item, iso, merge_items, parse_iso, utcnow
-from .sources import Context, registry
+from .models import Item, compact_json, iso, merge_items, parse_iso, utcnow
+from .sources import Context, bounty, registry
 from .sources import epss as epss_src
 from .sources import exploitdb as edb_src
 from .sources import signals as signals_src
@@ -57,6 +57,7 @@ def run(store: Store, config: dict, only: set[str] | None = None, client: Polite
     report: dict[str, str] = {}
     exploit_cves: set[str] = set()
     signals: signals_src.Signals | None = None
+    shared: dict = {}
     client = client or PoliteClient(min_interval=settings.get("min_interval", 1.0))
 
     for name in enabled:
@@ -65,7 +66,7 @@ def run(store: Store, config: dict, only: set[str] | None = None, client: Polite
         since = (last_ok - timedelta(hours=settings.get("overlap_hours", 1))) if last_ok \
             else now - timedelta(days=settings.get("initial_days", 3))
         ctx = Context(client=client, since=since, now=now, secrets=secrets,
-                      config={**settings, **config}, state=st.get("state") or {})
+                      config={**settings, **config}, state=st.get("state") or {}, shared=shared)
         try:
             if name == "exploitdb":
                 exploit_cves, items = edb_src.load(ctx)
@@ -130,13 +131,90 @@ def run(store: Store, config: dict, only: set[str] | None = None, client: Polite
     store.prune(settings.get("retention_news_days", 180), settings.get("retention_cve_days", 365),
                 settings.get("retention_job_days", 60))
     report["upserted"] = str(n)
+    daily: dict[str, float] = {}
     if not only or "epss" in only:
-        report["epss-refresh"] = refresh_epss(store, client, settings, now)
+        daily = epss_src.daily(client, Path(settings.get("cache_dir", ".cache")), now)
+        report["epss-refresh"] = refresh_epss(store, client, settings, now, daily)
+    if programs := shared.get("programs"):
+        _step(report, "programs", lambda: bounty.sync(store, programs, shared["platforms"], iso(now)))
+    if signals and "nvd" in shared:
+        _step(report, "kb", lambda: update_kb(store, client, config, signals, shared, daily, now, secrets))
+        _step(report, "trends", lambda: refresh_trends(store, now))
+    if store.write_limit:
+        _step(report, "d1", lambda: f"{store.rows_read:,} rows read, {store.rows_written:,} written this run, "
+                                    f"{store.save_writes(f'{now:%Y-%m-%d}'):,} of {store.write_limit:,} today")
 
     return report
 
 
-def refresh_epss(store: Store, client: PoliteClient, settings: dict, now) -> str:
+def _step(report: dict, name: str, work) -> None:
+    """Run one step after the feed itself is stored. Its failure is reported, never spread to the other steps.
+    The schema is applied by the deploy workflow, which may finish after the first fetch with new code."""
+    try:
+        report[name] = work()
+    except Exception as exc:
+        if "no such table" in str(exc):
+            report[name] = "skipped (schema not applied yet)"
+        else:
+            log.exception("%s failed", name)
+            report[name] = f"ERROR {exc}"
+
+
+def kb_budget(store: Store, cfg: dict, now) -> int:
+    """Row writes the knowledge base may use now. It stops well below D1's daily limit, because the feed and
+    the dashboard stop working when the limit is reached."""
+    if not store.write_limit:
+        return 10**9
+    day = f"{now:%Y-%m-%d}"
+    # First run with this counter: assume what the fetcher used to write per hour before it skipped no-ops.
+    used = store.writes_today(day) if store.get_kv("d1_writes") else 3000 * now.hour
+    left = cfg.get("daily_writes", 70_000) - used - store.rows_written
+    return max(0, min(cfg.get("writes_per_run", 25_000), left))
+
+
+def update_kb(store: Store, client: PoliteClient, config: dict, signals, shared: dict, daily: dict, now,
+              secrets: dict) -> str:
+    cfg = config.get("knowledge_base") or {}
+    cache_dir = Path(config.get("settings", {}).get("cache_dir", ".cache"))
+    state = store.get_state("kb").get("state") or {}
+    try:
+        done = kb.update(
+            store, client,
+            kb.Signals(kev=shared.get("kev") or {}, metasploit=signals.metasploit, nuclei=signals.nuclei,
+                       nuclei_names=signals.nuclei_names, exploitdb=shared.get("exploitdb") or {},
+                       exploitdb_since=cfg.get("exploitdb_since", 2010)),
+            shared["nvd"], now=now, state=state, cache_dir=cache_dir, budget=kb_budget(store, cfg, now),
+            settings=cfg, epss=daily, api_key=secrets.get("NVD_API_KEY"))
+    except Exception as exc:
+        if "no such table" not in str(exc):
+            store.save_state("kb", run=iso(now), success=None, status=f"error: {exc}", count=0, state=state)
+        raise
+    # The browser's product list: rebuilt twice a day, or at once while the initial load is still running.
+    if done["new"] > 500 or _older_than(store, "kb_products", now, hours=12):
+        store.set_kv("kb_products", compact_json(kb.product_index(store)))
+    problem = done.get("error")
+    store.save_state("kb", run=iso(now), success=iso(now), status=f"partial: {problem}" if problem else "ok",
+                     count=done["new"], state=state)
+    waiting = f", {done['waiting']} waiting for the next runs" if done["waiting"] else ""
+    return (f"{done['stored']} CVEs (+{done['new']} new, {done['signals']} new signals, {done['records']} updated"
+            f"{waiting})" + (f"; {problem}" if problem else ""))
+
+
+def _older_than(store: Store, name: str, now, hours: int) -> bool:
+    rows = store.execute("SELECT updated_at FROM alert_state WHERE key = ?", [name])
+    last = parse_iso(rows[0]["updated_at"]) if rows else None
+    return last is None or now - last >= timedelta(hours=hours)
+
+
+def refresh_trends(store: Store, now) -> str:
+    if not _older_than(store, trends.KEY, now, hours=12):
+        return "up to date"
+    doc = trends.compute(store, now)
+    store.set_kv(trends.KEY, compact_json(doc))
+    return f"{len(doc['classes'])} bug classes, {len(doc['new_kev'])} new KEV entries"
+
+
+def refresh_epss(store: Store, client: PoliteClient, settings: dict, now, daily: dict[str, float] | None = None) -> str:
     """Daily EPSS refresh for stored CVEs. Saved under fetch_state 'epss-refresh' on every run (so the
     health check does not see a once-a-day job as failing); the last refresh time lives in its state."""
     st = store.get_state("epss-refresh")
@@ -148,7 +226,7 @@ def refresh_epss(store: Store, client: PoliteClient, settings: dict, now) -> str
         store.save_state("epss-refresh", run=iso(now), success=iso(now), status="ok", count=0, state=state)
         return result
     try:
-        n = epss_src.refresh_stored(store, client, days=settings.get("epss_refresh_days", 30))
+        n = epss_src.refresh_stored(store, client, days=settings.get("epss_refresh_days", 30), known=daily)
     except Exception as exc:
         log.warning("epss refresh failed: %s", exc)
         store.save_state("epss-refresh", run=iso(now), success=None, status=f"error: {exc}", count=0, state=state)
