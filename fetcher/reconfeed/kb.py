@@ -12,7 +12,8 @@ when a handful is missing, and for the initial load from Fraunhofer FKIE's mirro
 per year; asking the API for 40,000 CVEs one by one would take a day).
 
 The initial load is spread over a few days: D1's free tier allows 100,000 row writes a day, which the feed
-itself needs too. The most dangerous CVEs (KEV, Metasploit, nuclei) go in first.
+itself needs too. The most dangerous CVEs (KEV, Metasploit, nuclei) go in first. Changes that NVD reports to a
+run without writes to spare wait in the cache for the next one: NVD does not report them again.
 """
 from __future__ import annotations
 
@@ -307,6 +308,7 @@ def update(store, client, signals: Signals, records: dict[str, dict], *, now: da
     epss = epss or {}
     purse = Budget(budget)
     db = State(store, cache_dir / "kb-state.json.gz")
+    late_file = cache_dir / "kb-late.json.gz"
     wanted = signals.wanted()
     done = {"new": 0, "signals": 0, "records": 0, "epss": 0}
     # A source that failed this run would look like "all its signals are gone".
@@ -322,20 +324,25 @@ def update(store, client, signals: Signals, records: dict[str, dict], *, now: da
     _update(store, changed, (*_SIG_COLS, "changed_at"))
     done["signals"] = len(changed)
 
-    # 2. NVD records of this run: refresh stored CVEs, pick up new ones.
+    # 2. NVD records of this run and those still waiting: refresh stored CVEs, pick up new ones.
+    parts = _cached(late_file).get("rows", {}) | {cve: nvd_part(raw) for cve, raw in records.items()}
     fresh: dict[str, dict] = {}
     updates = []
-    for cve, raw in records.items():
+    late: dict[str, dict] = {}
+    for cve, part in parts.items():
         stored = db.rows.get(cve)
-        part = nvd_part(raw)
         if stored is None:
             if cve in wanted or notable(part, db.products):
                 fresh[cve] = part
-        elif stored[0] != part["nvd_hash"] and purse.take(1 + len(part["products"])):
-            updates.append({"cve": cve, **part})
-            stored[0] = part["nvd_hash"]
+        elif stored[0] != part["nvd_hash"]:
+            if purse.take(1 + len(part["products"])):
+                updates.append({"cve": cve, **part})
+                stored[0] = part["nvd_hash"]
+            else:
+                late[cve] = part
     update_records(store, updates)
     done["records"] = len(updates)
+    outdated = len(late)
 
     # 3. CVEs that should be here and are not.
     absent = {c: d for c, d in (state.get("absent") or {}).items() if d >= f"{now - timedelta(days=30):%Y-%m-%d}"}
@@ -349,13 +356,16 @@ def update(store, client, signals: Signals, records: dict[str, dict], *, now: da
         except Exception as exc:  # noqa: BLE001 - today's CVEs still go in; the load is tried again next run
             log.warning("kb: NVD mirror not usable: %s", exc)
             done["error"] = f"NVD mirror: {exc}"[:200]
-        fresh = {**{c: p for c, p in loaded.items() if c not in db.rows}, **fresh}
         if loaded:
+            # Until all exploitable CVEs are stored, only the mirror's copy knows every product they cover.
+            covered = {p["p"] for c in wanted & loaded.keys() for p in loaded[c]["products"][:3]}
+            fresh |= {c: p for c, p in parts.items() if c not in db.rows and notable(p, covered)}
+            fresh = {c: parts.get(c, p) for c, p in loaded.items() if c not in db.rows} | fresh
             absent.update({c: f"{now:%Y-%m-%d}" for c in missing - fresh.keys()})
         if loaded and state.get("loaded") not in (None, FORMAT):  # rows written by an older version of this code
             rebuilt = []
             for cve, part in loaded.items():
-                if cve in db.rows and db.rows[cve][0] != part["nvd_hash"] and cve not in records:
+                if cve in db.rows and db.rows[cve][0] != part["nvd_hash"] and cve not in parts:
                     if purse.take(1 + len(part["products"])):
                         rebuilt.append({"cve": cve, **part})
                         db.rows[cve][0] = part["nvd_hash"]
@@ -378,9 +388,11 @@ def update(store, client, signals: Signals, records: dict[str, dict], *, now: da
     rows = []
     for cve in sorted(fresh, key=signals.rank):
         part, sig = fresh[cve], signals.part(cve)
-        relevant = became_relevant(part, sig, now, backfill=cve in loaded and cve not in records)
+        relevant = became_relevant(part, sig, now, backfill=cve in loaded and cve not in parts)
         if not purse.take(1 + len(_pairs(part["products"], cve)) + (relevant >= "2026-12-01")):
             left_out += 1
+            if cve in parts:
+                late[cve] = part
             continue
         rows.append({"cve": cve, **part, **sig, "epss": epss.get(cve), "changed_at": relevant})
         db.rows[cve] = [part["nvd_hash"], sig["sig_hash"], epss.get(cve)]
@@ -402,25 +414,36 @@ def update(store, client, signals: Signals, records: dict[str, dict], *, now: da
 
     state["absent"] = absent
     db.save(now)
-    done |= {"stored": len(db.rows), "waiting": left_out, "written": purse.spent}
+    _cache(late_file, rows=late)
+    done |= {"stored": len(db.rows), "waiting": left_out + outdated, "written": purse.spent}
     return done
 
 
 def _load_bulk(client, path: Path, wanted: set[str], since: str, now: datetime) -> dict[str, dict]:
     """The mirror, reduced to what the knowledge base needs. The result is cached between runs because the
     initial load is written in several portions."""
+    saved = _cached(path)
+    if saved and saved["since"] == since and saved["at"] >= f"{now - RECENT:%Y-%m-%d}":
+        return saved["rows"]
+    rows = read_mirror(client, wanted, since, now)
+    _cache(path, since=since, at=f"{now:%Y-%m-%d}", rows=rows)
+    return rows
+
+
+def _cached(path: Path) -> dict:
+    """What _cache() wrote in an earlier run; empty when it is missing, broken or from another FORMAT."""
     try:
         with gzip.open(path, "rt") as fh:
             saved = json.load(fh)
-        if saved["format"] == FORMAT and saved["since"] == since and saved["at"] >= f"{now - RECENT:%Y-%m-%d}":
-            return saved["rows"]
+        return saved if saved["format"] == FORMAT else {}
     except (OSError, ValueError, KeyError):
-        pass
-    rows = read_mirror(client, wanted, since, now)
+        return {}
+
+
+def _cache(path: Path, **data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with gzip.open(path, "wt", compresslevel=5) as fh:
-        fh.write(compact_json({"format": FORMAT, "since": since, "at": f"{now:%Y-%m-%d}", "rows": rows}))
-    return rows
+        fh.write(compact_json({"format": FORMAT, **data}))
 
 
 def product_index(store) -> list[list]:
