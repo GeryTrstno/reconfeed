@@ -15,7 +15,7 @@ import { productLabel } from "../products";
 import { reportFileName, targetsOf, toCsv, toMarkdown } from "../report";
 import type { Page } from "../route";
 import { fileMark, parseStack } from "../stack";
-import { buildComponents, hasWeapon, limitUnknown, restoreComponents, type Component, type ComponentRow } from "../stackCheck";
+import { buildComponents, hasWeapon, kbGap, limitUnknown, restoreComponents, type Component, type ComponentRow } from "../stackCheck";
 import type { EngagementSummary } from "../types";
 import { useProducts, useStackCheck } from "../useStackCheck";
 
@@ -47,12 +47,16 @@ function download(name: string, type: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+const toSave = (rows: readonly ComponentRow[]): Component[] => rows.map(({ state: _s, suggestions: _g, ...c }) => c);
+
 type Show = "armed" | "all" | "fresh";
 
 interface Props {
   id: number | null;
   go: (page: Page, id?: string) => void;
   engagements: EngagementSummary[];
+  /** Status of the knowledge base's last update; undefined until it is known. */
+  kbStatus?: string;
   /** The saved stacks changed. */
   onChanged: () => void;
 }
@@ -62,7 +66,7 @@ export default function StackPage(props: Props) {
   return <Stack key={props.id ?? 0} {...props} />;
 }
 
-function Stack({ id, go, engagements, onChanged }: Props) {
+function Stack({ id, go, engagements, kbStatus, onChanged }: Props) {
   const key = String(id ?? "");
   const [draft, setDraft] = useState<Draft>(() => drafts.get(key) ?? BLANK);
   const [loading, setLoading] = useState(false);
@@ -107,6 +111,7 @@ function Stack({ id, go, engagements, onChanged }: Props) {
     return draft.frozen ? restoreComponents(draft.frozen, index) : buildComponents(items, index, draft.manual);
   }, [items, index, draft.manual, draft.frozen]);
   const { result, progress, busy, error, retry } = useStackCheck(rows, index);
+  const gap = index && kbGap(kbStatus, index.rows.length);
 
   const correct = (c: Component) =>
     patch({ dirty: true, manual: [...draft.manual.filter((x) => x.id !== c.id), c], ...(draft.frozen ? { frozen: draft.frozen.map((x) => (x.id === c.id ? c : x)) } : {}) });
@@ -146,8 +151,9 @@ function Stack({ id, go, engagements, onChanged }: Props) {
     if (!id || !draft.since || busy || !rows.length || checked.current) return;
     checked.current = true;
     if (fresh.size) setShow("fresh");
-    api.putEngagement(id, { checked: true }).then(onChanged, () => undefined);
-  }, [id, draft.since, busy, rows.length, fresh.size, onChanged]);
+    // The products on file grow with every fetch: the alerts should know the ones recognised today, not when it was saved.
+    api.putEngagement(id, { checked: true, ...(draft.dirty ? {} : { components: toSave(rows) }) }).then(onChanged, () => undefined);
+  }, [id, draft.since, draft.dirty, busy, rows, fresh.size, onChanged]);
 
   // --- Saving -------------------------------------------------------------------------------------------------------------
   const [saving, setSaving] = useState(false);
@@ -155,7 +161,7 @@ function Stack({ id, go, engagements, onChanged }: Props) {
   const body = () => ({
     name: draft.name.trim(),
     stack: draft.frozen || draft.text.length > MAX_SAVED ? "" : draft.text,
-    components: rows.map(({ state: _s, suggestions: _g, ...c }) => c),
+    components: toSave(rows),
     alert: draft.alert,
   });
   const create = async (e: React.FormEvent) => {
@@ -214,10 +220,11 @@ function Stack({ id, go, engagements, onChanged }: Props) {
     sureOnly && "hanya versi yang pasti kena",
     picked && `hanya komponen ${picked.name}`,
   ].filter(Boolean).join(", ");
-  const report = () => toMarkdown({ name: draft.name || "tanpa nama", components: picked ? [picked] : rows, findings: listed, ruledOut: result.ruledOut, scope: scopeText, now });
+  const report = () => toMarkdown({ name: draft.name || "tanpa nama", components: picked ? [picked] : rows, findings: listed, ruledOut: result.ruledOut, scope: scopeText, gap, now });
   const fileName = reportFileName(draft.name, now);
   const nuclei = nucleiCommand([...new Set(listed.filter((f) => f.cve.nuclei).map((f) => f.cve.cve))].slice(0, 200));
   const targets = targetsOf(listed);
+  const unknown = (picked ? [picked] : rows).filter((r) => r.state === "unknown").length;
 
   return (
     <>
@@ -286,6 +293,11 @@ function Stack({ id, go, engagements, onChanged }: Props) {
         </form>
       )}
       {message && <p role="alert" className="mb-4 rounded-lg border border-red-500/40 bg-red-950/30 p-3 text-sm text-red-300">{message}</p>}
+      {gap && (
+        <p role="note" className="mb-4 flex gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-100">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /> {gap}
+        </p>
+      )}
 
       <div className="grid gap-6 xl:grid-cols-[400px_minmax(0,1fr)] xl:items-start">
         <div className="space-y-4">
@@ -423,10 +435,14 @@ function Stack({ id, go, engagements, onChanged }: Props) {
               )}
               {!busy && !error && !listed.length && (
                 <div className="mt-4 rounded-xl border border-slate-800 px-4 py-10 text-center text-sm text-slate-400">
-                  <ShieldCheck className="mx-auto mb-2 size-6 text-emerald-400" />
+                  {gap || unknown ? <TriangleAlert className="mx-auto mb-2 size-6 text-amber-400" /> : <ShieldCheck className="mx-auto mb-2 size-6 text-emerald-400" />}
                   {show === "armed" && scope.length > 0
                     ? `Tidak ada yang punya exploit publik. ${scope.length} CVE lain ada di "Semua".`
-                    : "Tidak ada CVE di basis data yang cocok dengan versi ini."}
+                    : gap
+                      ? "Belum ada CVE yang cocok di data yang sudah masuk."
+                      : unknown
+                        ? `Tidak ada CVE yang cocok, tapi ${unknown} komponen tidak dikenali. Cek namanya di daftar komponen.`
+                        : "Tidak ada CVE di basis data yang cocok dengan versi ini."}
                 </div>
               )}
 

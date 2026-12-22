@@ -192,12 +192,15 @@ def update_kb(store: Store, client: PoliteClient, config: dict, signals, shared:
     # The browser's product list: rebuilt twice a day, or at once while the initial load is still running.
     if done["new"] > 500 or _older_than(store, "kb_products", now, hours=12):
         store.set_kv("kb_products", compact_json(kb.product_index(store)))
-    problem = done.get("error")
-    store.save_state("kb", run=iso(now), success=iso(now), status=f"partial: {problem}" if problem else "ok",
+    # "partial" makes the app warn that a stack check is incomplete (kbGap in web/src/stackCheck.ts reads the number).
+    gaps = "; ".join(filter(None, [f"{done['waiting']} CVEs waiting for the next runs" if done["waiting"] else None,
+                                   done.get("error")]))
+    if not gaps and state.get("loaded") != kb.FORMAT:
+        gaps = "initial load not started, a source of exploit signals failed"
+    store.save_state("kb", run=iso(now), success=iso(now), status=f"partial: {gaps}" if gaps else "ok",
                      count=done["new"], state=state)
-    waiting = f", {done['waiting']} waiting for the next runs" if done["waiting"] else ""
-    return (f"{done['stored']} CVEs (+{done['new']} new, {done['signals']} new signals, {done['records']} updated"
-            f"{waiting})" + (f"; {problem}" if problem else ""))
+    return (f"{done['stored']} CVEs (+{done['new']} new, {done['signals']} new signals, {done['records']} updated)"
+            + (f"; {gaps}" if gaps else ""))
 
 
 def _older_than(store: Store, name: str, now, hours: int) -> bool:
@@ -207,6 +210,9 @@ def _older_than(store: Store, name: str, now, hours: int) -> bool:
 
 
 def refresh_trends(store: Store, now) -> str:
+    # A half-loaded knowledge base would show a slump in every chart.
+    if not (store.get_state("kb").get("state") or {}).get("loaded"):
+        return "waiting for the initial load of the knowledge base"
     if not _older_than(store, trends.KEY, now, hours=12):
         return "up to date"
     doc = trends.compute(store, now)

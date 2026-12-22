@@ -143,7 +143,7 @@ export default function TrendsPage({ onCve, onFeed }: Props) {
       </PageTitle>
       {error && <p className="rounded-lg border border-red-500/40 bg-red-950/30 p-3 text-sm text-red-300">Data tren gagal dimuat. Muat ulang halaman untuk mencoba lagi.</p>}
       {t === undefined && !error && <Loader2 className="mx-auto my-16 size-6 animate-spin text-slate-500" aria-label="Memuat" />}
-      {t === null && <p className="rounded-xl border border-slate-800 px-4 py-10 text-center text-sm text-slate-400">Belum ada data. Tren dihitung setelah fetch pertama yang mengisi basis data exploit.</p>}
+      {t === null && <p className="rounded-xl border border-slate-800 px-4 py-10 text-center text-sm text-slate-400">Belum ada data. Tren dihitung setelah basis data exploit selesai diisi, sekitar dua hari sejak fitur ini dipasang.</p>}
       {t && (
         <div className="space-y-5">
           <div className="grid gap-4 md:grid-cols-3">

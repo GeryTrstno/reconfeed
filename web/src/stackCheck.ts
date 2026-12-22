@@ -31,6 +31,17 @@ export interface ComponentRow extends Component {
 
 const keyId = (k: ProductKey) => `${k[0]}|${k[1]}`;
 
+/** What is missing from the knowledge base, going by the status of its last update (update_kb in fetcher/reconfeed/cli.py)
+ *  and the number of products on file. Its first load is spread over about two days, and "nothing found" says little until
+ *  it is done. */
+export function kbGap(status: string | undefined, products: number): string | null {
+  if (!products) return "Basis data exploit masih kosong, jadi belum ada yang bisa dicocokkan. Isinya mulai masuk di fetch berikutnya.";
+  if (!status?.startsWith("partial")) return null;
+  const waiting = Number(/(\d+) CVEs waiting/.exec(status)?.[1]);
+  const why = waiting ? `${waiting.toLocaleString("id-ID")} CVE masih dicicil masuk` : "pengisian terakhir gagal sebagian";
+  return `Basis data exploit belum lengkap: ${why}. CVE di KEV, Metasploit, dan nuclei masuk lebih dulu, tapi yang tidak muncul di sini belum tentu aman.`;
+}
+
 export function buildComponents(items: readonly StackItem[], index: ProductIndex, manual: readonly Component[] = []): ComponentRow[] {
   const picked = new Map(manual.filter((c) => c.manual).map((c) => [c.id, c]));
   const rows = new Map<string, ComponentRow>();

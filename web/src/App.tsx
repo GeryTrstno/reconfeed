@@ -483,7 +483,7 @@ export default function App() {
         {!onFeed && (
           <main className="mx-auto max-w-[1600px] px-3 pb-24 sm:px-5 lg:px-8 lg:pb-16">
             <Suspense fallback={<PageLoader />}>
-              {route.page === "stack" && <StackPage id={Number(route.id) || null} go={go} engagements={engagements} onChanged={loadEngagements} />}
+              {route.page === "stack" && <StackPage id={Number(route.id) || null} go={go} engagements={engagements} kbStatus={stats?.sources.find((s) => s.source === "kb")?.last_status} onChanged={loadEngagements} />}
               {route.page === "programs" && <ProgramsPage id={route.id} go={go} onDetail={openDetail} />}
               {route.page === "trends" && <TrendsPage onCve={openCve} onFeed={showFeed} />}
             </Suspense>

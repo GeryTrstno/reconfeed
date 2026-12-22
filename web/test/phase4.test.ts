@@ -141,6 +141,19 @@ describe("knowledge base API", () => {
     expect(await res.json()).toEqual([{ product: 'x"y\\', vendor: "' OR 1=1 --", total: 0, cves: [] }]);
   });
 
+  it("does not keep an empty answer in the edge cache", async () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal("caches", { default: {
+      match: async (k: Request) => (kept.has(k.url) ? new Response(kept.get(k.url)) : undefined),
+      put: async (k: Request, r: Response) => void kept.set(k.url, await r.text()),
+    } });
+    expect(await get("/kb/products")).toEqual([]);
+    db.prepare("INSERT INTO alert_state (key, value, updated_at) VALUES ('kb_products', ?, ?)").run('[["nginx","f5",3]]', iso(0));
+    expect(await get("/kb/products")).toEqual([["nginx", "f5", 3]]);
+    db.exec("DELETE FROM alert_state");
+    expect(await get("/kb/products")).toEqual([["nginx", "f5", 3]]); // from the cache now
+  });
+
   it("passes on what the fetcher computed, or an empty value before the first run", async () => {
     expect(await get("/kb/products")).toEqual([]);
     expect(await get("/trends")).toBeNull();
@@ -173,6 +186,16 @@ describe("engagements", () => {
     expect((await get<{ fresh: number }[]>("/engagements"))[0].fresh).toBe(1);
     await call(`/engagements/${id}`, "PUT", { checked: true });
     expect((await get<{ fresh: number }[]>("/engagements"))[0].fresh).toBe(0);
+  });
+
+  it("takes newly recognised products without treating it as an edit", async () => {
+    const id = await create();
+    db.prepare("UPDATE engagement SET updated_at = ?").run(iso(48));
+    const components = [component({ related: [["fortiproxy", "fortinet"]] })];
+    await call(`/engagements/${id}`, "PUT", { checked: true, components });
+    expect(await get(`/engagements/${id}`)).toMatchObject({ stack: "FortiOS 7.2.3", updated_at: iso(48), components });
+    await call(`/engagements/${id}`, "PUT", { components: [component()], stack: "" });
+    expect((await get<{ stack: string; updated_at: string }>(`/engagements/${id}`))).toMatchObject({ stack: "", updated_at: expect.not.stringMatching(iso(48)) });
   });
 
   it("notices the first CVE of a product that was not on file when the stack was saved", async () => {

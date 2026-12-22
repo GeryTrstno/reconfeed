@@ -1,6 +1,7 @@
 """Phase 4: escalations, SSVC and affected versions, the exploit knowledge base, program catalogue, trends."""
 import gzip
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -166,10 +167,13 @@ def test_exploitdb_by_cve_puts_verified_first():
 
 
 # --- Storing: no-op writes and escalations -----------------------------------------------------------------------
+TODAY = utcnow()                                                   # one moment, or a second that passes is a change
+
+
 def cve(cid="CVE-2026-0001", **over):
     base = dict(id=f"cve:{cid}", category="cve", source="nvd", title=f"{cid}: flaw", summary="nvd text",
-                severity="high", cvss=8.1, epss=0.02, tags=["cwe-89"], published_at=iso(utcnow() - timedelta(days=20)),
-                extra={"cve": cid, "vector": None, "ssvc": {"e": "none", "a": None, "t": iso(utcnow())}})
+                severity="high", cvss=8.1, epss=0.02, tags=["cwe-89"], published_at=iso(TODAY - timedelta(days=20)),
+                extra={"cve": cid, "vector": None, "ssvc": {"e": "none", "a": None, "t": iso(TODAY)}})
     return Item(**{**base, **over})
 
 
@@ -354,7 +358,7 @@ def test_missing_cve_is_looked_up_once(client, sig, tmp_path):
     store, state = new_store(), {}
     fill(store, client, sig, tmp_path, state)
     sig.nuclei |= {"CVE-2024-7778": "http/cves/2024/CVE-2024-7778.yaml", "CVE-2024-6666": "http/cves/2024/x.yaml"}
-    done = fill(store, client, sig, tmp_path, state)
+    done = fill(store, client, sig, tmp_path, state, api_key="k")   # with a key the lookups are not spaced by 6 s
     assert done["new"] == 1 and "CVE-2024-6666" in state["absent"]
     with PoliteClient(min_interval=0, retries=0, transport=httpx.MockTransport(lambda r: pytest.fail(str(r.url)))) as c:
         fill(store, c, sig, tmp_path, state)                       # nothing left to ask
@@ -483,6 +487,25 @@ def test_kb_budget_leaves_room_for_the_feed():
     store.rows_written = 0
     assert cli.kb_budget(store, {}, NOW) == 10_000
     assert cli.kb_budget(store, {}, NOW + timedelta(days=1)) == 25_000
+
+
+def test_unfinished_load_is_reported_and_holds_back_the_trends(client, sig, tmp_path):
+    store = new_store()
+    store.write_limit = 100_000
+    config = {"settings": {"cache_dir": str(tmp_path)}, "knowledge_base": {"writes_per_run": 6}}
+    shared = {"kev": sig.kev, "exploitdb": sig.exploitdb, "nvd": {}}
+
+    def run(**without):
+        cli.update_kb(store, client, config, sig, {**shared, **without}, {}, NOW, {"NVD_API_KEY": "k"})
+        return store.get_state("kb")["last_status"], cli.refresh_trends(store, NOW)
+
+    assert run(kev={}) == ("partial: initial load not started, a source of exploit signals failed",
+                           "waiting for the initial load of the knowledge base")
+    status, held = run()
+    assert re.fullmatch(r"partial: \d+ CVEs waiting for the next runs", status) and held.startswith("waiting")
+    for _ in range(5):
+        last = run()
+    assert last[0] == "ok" and store.get_kv(trends.KEY)
 
 
 def test_step_reports_missing_schema_without_failing():

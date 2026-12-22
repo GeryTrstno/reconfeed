@@ -127,8 +127,11 @@ engagements.put("/engagements/:id{[0-9]+}", async (c) => {
     const components = cleanComponents(body.components);
     if (!components.length) return c.json({ error: "components are required" }, 400);
     put("components", JSON.stringify(components));
-    put("stack", text(body.stack, MAX_STACK));
-    set.push(`updated_at = ${ISO_NOW}`);
+    // Without the text it is the app bringing the recognised products up to date, not an edit.
+    if (typeof body.stack === "string") {
+      put("stack", text(body.stack, MAX_STACK));
+      set.push(`updated_at = ${ISO_NOW}`);
+    }
   }
   if (body.checked === true) set.push(`checked_at = ${ISO_NOW}`);
   if (!set.length) return c.json({ error: "nothing to change" }, 400);

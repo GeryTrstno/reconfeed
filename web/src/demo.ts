@@ -184,7 +184,7 @@ export const demoApi = {
     return { id };
   },
   putEngagement: async (id: number, { checked, ...patch }: Partial<EngagementInput> & { checked?: true }) => {
-    engagements = change(engagements, id, { ...patch, ...(patch.components ? { updated_at: nowIso() } : {}), ...(checked ? { checked_at: nowIso() } : {}) });
+    engagements = change(engagements, id, { ...patch, ...(patch.stack === undefined ? {} : { updated_at: nowIso() }), ...(checked ? { checked_at: nowIso() } : {}) });
     return OK;
   },
   delEngagement: async (id: number) => {

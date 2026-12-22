@@ -58,12 +58,14 @@ export interface ReportInput {
   ruledOut: number;
   /** What the list was narrowed to on the screen. */
   scope: string;
+  /** What is missing from the knowledge base (kbGap). */
+  gap?: string | null;
   now: Date;
 }
 
 const MAX_DETAILS = 100;
 
-export function toMarkdown({ name, components, findings, ruledOut, scope, now }: ReportInput): string {
+export function toMarkdown({ name, components, findings, ruledOut, scope, gap, now }: ReportInput): string {
   const sure = findings.filter((f) => f.verdict === "yes" || f.verdict === "maybe");
   const open = findings.filter((f) => f.verdict === "unknown");
   const armed = findings.filter((f) => hasWeapon(f.cve)).length;
@@ -101,6 +103,7 @@ export function toMarkdown({ name, components, findings, ruledOut, scope, now }:
   }
   out.push(
     "", "## Catatan", "",
+    ...(gap ? [`- ${gap}`] : []),
     "- Hasil ini membandingkan nomor versi, bukan bukti kerentanan. Verifikasi dulu ke target sebelum ditulis sebagai temuan.",
     "- Paket dari distro Linux sering sudah ditambal tanpa ganti nomor versi, jadi cek changelog paketnya.",
     "- CVE tanpa exploit publik hanya ikut kalau berat, bisa diserang lewat jaringan, dan terbit sejak 2024.",

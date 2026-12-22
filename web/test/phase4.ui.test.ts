@@ -7,7 +7,7 @@ import { DEFAULT_PROGRAM_FILTERS, filterPrograms, isMobileTarget, isWildcard, re
 import { reportFileName, targetsOf, toCsv, toMarkdown } from "../src/report";
 import { parseRoute, routeHash } from "../src/route";
 import { fileMark, parseStack } from "../src/stack";
-import { buildComponents, checkStack, limitUnknown, packKeys, restoreComponents, verdictText, type KbCve, type KbResult } from "../src/stackCheck";
+import { buildComponents, checkStack, kbGap, limitUnknown, packKeys, restoreComponents, verdictText, type KbCve, type KbResult } from "../src/stackCheck";
 import type { Program } from "../src/types";
 
 const ROWS: ProductRow[] = [["http server", "apache", 89], ["fortios", "fortinet", 79], ["wordpress", "wordpress", 45], ["framework", "laravel", 7], ["ignition", "facade", 1]];
@@ -76,6 +76,16 @@ describe("Cek Stack", () => {
   });
 });
 
+describe("an unfinished knowledge base", () => {
+  it("is pointed out, because nothing found means little then", () => {
+    expect(kbGap("ok", 16_000)).toBeNull();
+    expect(kbGap(undefined, 16_000)).toBeNull(); // status not loaded yet
+    expect(kbGap("partial: 23456 CVEs waiting for the next runs", 9_000)).toContain("23.456 CVE masih dicicil masuk");
+    expect(kbGap("partial: NVD mirror: 503", 9_000)).toContain("belum lengkap");
+    expect(kbGap("ok", 0)).toContain("masih kosong");
+  });
+});
+
 describe("report", () => {
   const input = (text: string, results: KbResult[]) => {
     const { components, findings, ruledOut } = check(text, results);
@@ -91,6 +101,7 @@ describe("report", () => {
     expect(text).toContain("## Perlu dicek manual");
     expect(text).toContain("[CVE-2022-21661]");
     expect(text).not.toContain("CVE-2020-0001");
+    expect(toMarkdown({ ...input("Apache httpd 2.4.49", []), gap: "Basis data belum lengkap." })).toContain("## Catatan\n\n- Basis data belum lengkap.\n");
   });
   it("keeps names from scans and feeds from becoming markup", () => {
     const text = toMarkdown(input("Apache httpd 2.4.49", [result("http server", "apache", [cve({ name: "<img src=x> | [a](javascript:1)\n# x" })])]));
