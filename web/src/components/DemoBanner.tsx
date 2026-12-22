@@ -17,7 +17,7 @@ export function DemoBanner() {
         <FlaskConical className="size-3.5 shrink-0 text-amber-300" />
         <span className="font-semibold">Demo publik (read-only)</span>
         <span className="text-amber-200/80">
-          Snapshot {at ? wib(at) : "…"} dari feed publik. Tanda baca, bookmark, dan watchlist hanya tersimpan di tab ini.
+          Snapshot {at ? wib(at) : "…"} dari feed publik. Tanda baca, bookmark, engagement, dan filter yang kamu simpan hanya ada di tab ini.
         </span>
         <a href={REPO} target="_blank" rel="noopener noreferrer" className="font-medium text-amber-300 underline-offset-2 hover:underline">
           Kode di GitHub

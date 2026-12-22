@@ -64,6 +64,9 @@ function Details({ program, onDetail }: { program: Program; onDetail: (item: Ite
         ) : (
           <p className="text-sm text-slate-500">Program ini tidak mencantumkan targetnya di data publik.</p>
         )}
+        {program.targets > detail.targets.length && (
+          <p className="mt-2 text-xs text-amber-200/80">Demo hanya memuat {detail.targets.length} dari {program.targets} target program ini.</p>
+        )}
         <p className="mt-2 text-xs text-slate-500">Baca aturan dan pengecualian di halaman programnya sebelum mulai mengetes.</p>
       </section>
       <section>

@@ -5,7 +5,7 @@ import type { Facets, Filters, Highlights, Item, Stats, WatchTerm } from "./type
 import { termPattern, watchText } from "./watchMatch";
 import type { TimeWindow } from "./filters";
 
-export type RawItem = Omit<Item, "read_at" | "bookmarked_at" | "watch_hits" | "priority" | "is_critical">;
+export type RawItem = Omit<Item, "read_at" | "bookmarked_at" | "watch_hits" | "priority" | "is_critical" | "is_followed">;
 
 export interface Snapshot {
   generated_at: string;
@@ -17,6 +17,8 @@ export interface Snapshot {
 export interface LocalState {
   read: Map<string, string>;
   bookmarks: Map<string, string>;
+  /** Ids of the followed bug bounty programs. */
+  follows: Set<string>;
 }
 
 export const PAGE_SIZE = 30;
@@ -36,58 +38,76 @@ function members(items: Item[]): Map<string, Item[]> {
 }
 const memberIds = (m: Map<string, Item[]>) => new Set([...m.values()].flat().map((i) => i.id));
 
-/** Priority and critical flags, exactly as the v_items view computes them. */
+/** Feed items of a bug bounty program: `bounty:<program>` or `bounty:<program>:<scope hash>`. */
+export const isOfProgram = (itemId: string, program: string) => itemId === `bounty:${program}` || itemId.startsWith(`bounty:${program}:`);
+
+/** Priority and flags, exactly as the v_items view computes them. */
 export function decorate(raw: RawItem, terms: WatchTerm[], state: LocalState): Item {
   const text = watchText(raw.title, raw.summary, raw.tags);
   const hits = terms.filter((t) => termPattern(t.term).test(text));
   const cvss = raw.cvss ?? -1;
   const epss = raw.epss ?? -1;
+  const ssvc: { e?: string; a?: string; i?: string } = raw.extra?.ssvc ?? {};
+  const followed = raw.category === "bounty" && [...state.follows].some((p) => isOfProgram(raw.id, p));
   const priority =
     (raw.category === "cve" ? 10 : raw.category === "news" ? 5 : 0) +
     (cvss >= 9 ? 40 : cvss >= 7 ? 15 : 0) +
     (raw.in_kev ? 50 : 0) +
     (raw.has_exploit ? 20 : 0) +
     (epss >= 0.5 ? 20 : epss >= 0.1 ? 5 : 0) +
-    Math.max(0, ...hits.map((h) => h.weight));
+    (ssvc.e === "active" ? (raw.in_kev ? 0 : 40) : ssvc.e === "poc" ? 10 : 0) +
+    (ssvc.a === "yes" && ssvc.i === "total" ? 10 : 0) +
+    Math.max(0, ...hits.map((h) => h.weight)) +
+    (followed ? 40 : 0);
   return {
     ...raw,
     read_at: state.read.get(raw.id) ?? null,
     bookmarked_at: state.bookmarks.get(raw.id) ?? null,
     watch_hits: hits.map((h) => h.term),
     priority,
-    is_critical: raw.in_kev || cvss >= 9,
+    is_critical: raw.in_kev || cvss >= 9 || ssvc.e === "active",
+    is_followed: followed,
   };
 }
 
 /** WIB (UTC+7) day boundaries, like the API's from/to. */
 const wibDay = (d: string) => Date.parse(`${d}T00:00:00+07:00`);
 
-export function queryItems(items: Item[], f: Filters, now: Date, offset = 0): { items: Item[]; next_offset: number | null } {
-  const t = now.getTime();
-  const bookmarked = f.tab === "bookmarks";
-  const events = f.tab === "event";
+/** The list's time window: a custom range, or the last N days. */
+const inWindow = (ms: number, now: number, w: TimeWindow) =>
+  w.from || w.to ? !(w.from && ms < wibDay(w.from)) && !(w.to && ms >= wibDay(w.to) + DAY) : ms >= now - w.days * DAY;
+
+const latestEvent = (i: Item, now: number, w: TimeWindow): number | null => {
+  const at = (i.events ?? []).map((e) => Date.parse(e.at)).filter((ms) => inWindow(ms, now, w));
+  return at.length ? Math.max(...at) : null;
+};
+
+/** Where the list puts an item: a CVE at its latest escalation in the window, everything else at its publication. Null
+ *  when it falls outside. A custom range means "published in", unless escalations are what is asked for. */
+function listedAt(i: Item, now: number, w: TimeWindow, escalated = false): number | null {
+  const event = escalated || !(w.from || w.to) ? latestEvent(i, now, w) : null;
+  if (event != null || escalated) return event;
+  return inWindow(sortAt(i), now, w) ? sortAt(i) : null;
+}
+
+const upcoming = (i: Item, now: number) => i.category === "event" && Date.parse(i.event_end ?? i.event_start ?? "") >= now;
+
+/** Every condition of the filters except the time window. */
+function matcher(f: Filters, now: number, folded: Set<string>): (i: Item) => boolean {
   const tokens = f.q.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
   const sev = new Set(f.severity);
   const tags = new Set(f.tags.map((x) => x.toLowerCase()));
   const sources = new Set(f.sources);
   // One card per story, like the API: not in bookmarks/events, a search or a source filter.
-  const clusters = members(items);
-  const hidden = !bookmarked && !events && !tokens.length && !sources.size ? memberIds(clusters) : new Set<string>();
-
-  const out = items.filter((i) => {
-    if (hidden.has(i.id)) return false;
-    if (bookmarked) {
+  const oneCard = f.tab !== "bookmarks" && f.tab !== "event" && !tokens.length && !sources.size;
+  return (i) => {
+    if (oneCard && folded.has(i.id)) return false;
+    if (f.tab === "bookmarks") {
       if (!i.bookmarked_at) return false;
     } else if (f.tab === "all") {
       if (!tokens.length && !MIXED_FEED.includes(i.category)) return false;
     } else if (i.category !== f.tab) return false;
-
-    if (events) {
-      if (Date.parse(i.event_end ?? i.event_start ?? "") < t || !(i.event_end ?? i.event_start)) return false;
-    } else if (f.from || f.to) {
-      if (f.from && sortAt(i) < wibDay(f.from)) return false;
-      if (f.to && sortAt(i) >= wibDay(f.to) + DAY) return false;
-    } else if (!bookmarked && sortAt(i) < t - f.days * DAY) return false;
+    if (f.tab === "event" && !upcoming(i, now)) return false;
 
     if (tokens.length) {
       const text = `${i.id} ${i.title} ${i.summary ?? ""} ${i.tags.join(" ")}`.toLowerCase();
@@ -103,40 +123,50 @@ export function queryItems(items: Item[], f: Filters, now: Date, offset = 0): { 
     if (f.kev && !i.in_kev) return false;
     if (f.exploit && !i.has_exploit) return false;
     if (f.critical && !i.is_critical) return false;
-    if (f.watch && !i.watch_hits.length) return false;
+    if (f.watch && !i.watch_hits.length && !i.is_followed) return false;
     if (f.unread && i.read_at) return false;
     return true;
-  });
+  };
+}
 
+export function queryItems(items: Item[], f: Filters, now: Date, offset = 0): { items: Item[]; next_offset: number | null } {
+  const t = now.getTime();
+  const clusters = members(items);
+  const match = matcher(f, t, memberIds(clusters));
+  const at = (i: Item): number | null => {
+    if (f.tab === "event") return Date.parse(i.event_start ?? "");
+    if (f.tab === "bookmarks") return f.escalated && !i.events?.length ? null : Date.parse(i.bookmarked_at ?? "");
+    return listedAt(i, t, f, f.escalated);
+  };
+  const out = items.flatMap((i) => {
+    const sort_at = match(i) ? at(i) : null;
+    return sort_at == null ? [] : [{ i, sort_at }];
+  });
+  const byPriority = f.sort === "priority" && f.tab !== "event" && f.tab !== "bookmarks";
   out.sort((a, b) =>
-    events
-      ? Date.parse(a.event_start ?? "") - Date.parse(b.event_start ?? "")
-      : bookmarked
-        ? (b.bookmarked_at ?? "").localeCompare(a.bookmarked_at ?? "")
-        : f.sort === "priority"
-          ? b.priority - a.priority || sortAt(b) - sortAt(a)
-          : sortAt(b) - sortAt(a),
+    f.tab === "event" ? a.sort_at - b.sort_at : (byPriority ? b.i.priority - a.i.priority : 0) || b.sort_at - a.sort_at,
   );
-  const page = out.slice(offset, offset + PAGE_SIZE).map((i) => {
+  const page = out.slice(offset, offset + PAGE_SIZE).map(({ i, sort_at }) => {
+    const item = { ...i, sort_at: new Date(sort_at).toISOString() };
     const m = clusters.get(i.id);
-    if (!m) return i;
+    if (!m) return item;
     const related = [...m]
       .sort((a, b) => sortAt(a) - sortAt(b))
       .slice(0, 10)
       .map((r) => ({ id: r.id, source: r.source, title: r.title, url: r.url, published_at: r.published_at ?? r.fetched_at }));
-    return { ...i, related };
+    return { ...item, related };
   });
   return { items: page, next_offset: offset + PAGE_SIZE < out.length ? offset + PAGE_SIZE : null };
 }
 
-const within = (i: Item, now: number, days: number) => sortAt(i) >= now - days * DAY;
-const upcoming = (i: Item, now: number) => i.category === "event" && Date.parse(i.event_end ?? i.event_start ?? "") >= now;
-
-/** True when a non-event item falls in the list's time window (same rules as queryItems). */
-const inWindow = (i: Item, t: number, w: TimeWindow) =>
-  w.from || w.to
-    ? !(w.from && sortAt(i) < wibDay(w.from)) && !(w.to && sortAt(i) >= wibDay(w.to) + DAY)
-    : sortAt(i) >= t - w.days * DAY;
+/** How many items matching a saved filter arrived or escalated after `since`. */
+export function countArrivals(items: Item[], f: Filters, since: string, now: Date): number {
+  const t = now.getTime();
+  const match = matcher(f, t, memberIds(members(items)));
+  const n = items.filter((i) => match(i) && ((!f.escalated && i.fetched_at > since) || (i.events ?? []).some((e) => e.at > since))
+    && (!(f.from || f.to) || inWindow(sortAt(i), t, f))).length;
+  return Math.min(n, 100);
+}
 
 export function stats(items: Item[], sources: Stats["sources"], now: Date, w: TimeWindow = { days: 14, from: "", to: "" }): Stats {
   const t = now.getTime();
@@ -144,29 +174,45 @@ export function stats(items: Item[], sources: Stats["sources"], now: Date, w: Ti
   const folded = memberIds(members(items));
   for (const i of items) {
     if (folded.has(i.id)) continue;
-    if (i.category === "event" ? !upcoming(i, t) : !inWindow(i, t, w)) continue;
+    if (i.category === "event" ? !upcoming(i, t) : listedAt(i, t, w) == null) continue;
     const c = cats.get(i.category) ?? { category: i.category, total: 0, unread: 0 };
     c.total++;
     if (!i.read_at) c.unread++;
     cats.set(i.category, c);
   }
-  const critical_24h = items.filter((i) => (i.in_kev || (i.cvss ?? 0) >= 9) && within(i, t, 1)).length;
-  return { categories: [...cats.values()], critical_24h, sources };
+  const day: TimeWindow = { days: 1, from: "", to: "" };
+  const critical_24h = items.filter((i) => i.category === "cve" && i.is_critical && listedAt(i, t, day) != null).length;
+  const escalated = items.filter((i) => latestEvent(i, t, w) != null).length;
+  return { categories: [...cats.values()], critical_24h, escalated, sources };
 }
 
 export function highlights(items: Item[], now: Date): Highlights {
   const t = now.getTime();
-  const byPriority = (a: Item, b: Item) => b.priority - a.priority || sortAt(b) - sortAt(a);
+  const within = (i: Item, days: number) => sortAt(i) >= t - days * DAY;
+  const top = (list: Item[], days: number, escalated = false) => {
+    const w: TimeWindow = { days, from: "", to: "" };
+    return list
+      .flatMap((i) => {
+        const at = listedAt(i, t, w, escalated);
+        return at == null ? [] : [{ i, at }];
+      })
+      .sort((a, b) => b.i.priority - a.i.priority || b.at - a.at)
+      .slice(0, 6)
+      .map(({ i }) => i);
+  };
+  const folded = memberIds(members(items));
+  const cves = items.filter((i) => i.category === "cve");
   return {
-    critical: items.filter((i) => i.category === "cve" && i.is_critical && within(i, t, 3)).sort(byPriority).slice(0, 6),
+    critical: top(cves.filter((i) => i.is_critical), 3),
+    escalated: top(cves, 7, true),
+    watch: top(items.filter((i) => (i.watch_hits.length || i.is_followed) && !folded.has(i.id)), 3),
     events: items
       .filter((i) => i.category === "event" && Date.parse(i.event_start ?? "") >= t)
       .sort((a, b) => Date.parse(a.event_start ?? "") - Date.parse(b.event_start ?? ""))
       .slice(0, 6),
-    watch: items.filter((i) => i.watch_hits.length && i.category !== "event" && within(i, t, 3)).sort(byPriority).slice(0, 6),
     bounty: items
-      .filter((i) => i.category === "bounty" && i.extra?.kind === "new" && within(i, t, 7))
-      .sort((a, b) => sortAt(b) - sortAt(a))
+      .filter((i) => i.category === "bounty" && (i.is_followed || i.extra?.kind === "new") && within(i, 7))
+      .sort((a, b) => Number(b.is_followed) - Number(a.is_followed) || sortAt(b) - sortAt(a))
       .slice(0, 5),
   };
 }
@@ -177,7 +223,7 @@ export function topTags(items: Item[], now: Date): { tag: string; n: number }[] 
   const t = now.getTime();
   const counts = new Map<string, number>();
   for (const i of items) {
-    if (!within(i, t, 14)) continue;
+    if (sortAt(i) < t - 14 * DAY) continue;
     for (const tag of i.tags) if (!tag.startsWith("cwe-") && !HIDDEN_TAGS.has(tag)) counts.set(tag, (counts.get(tag) ?? 0) + 1);
   }
   return [...counts].map(([tag, n]) => ({ tag, n })).sort((a, b) => b.n - a.n || a.tag.localeCompare(b.tag)).slice(0, 30);
@@ -187,7 +233,7 @@ export function facets(items: Item[], now: Date): Facets {
   const t = now.getTime();
   const counts = new Map<string, Facets["sources"][number]>();
   for (const i of items) {
-    if (!within(i, t, 90) && !upcoming(i, t)) continue;
+    if (sortAt(i) < t - 90 * DAY && !upcoming(i, t)) continue;
     const key = `${i.source}\u0000${i.category}`;
     const c = counts.get(key) ?? { source: i.source, category: i.category, n: 0 };
     c.n++;

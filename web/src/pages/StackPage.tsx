@@ -7,6 +7,8 @@ import { StackComponents, type ComponentCount } from "../components/StackCompone
 import { FindingCard } from "../components/StackFindings";
 import { FreshBadge } from "../components/Sidebar";
 import { btn, btnPrimary, Command, CopyButton, PageTitle, Pill, Switch } from "../components/ui";
+import { IS_DEMO } from "../demo";
+import { EXAMPLE_STACK } from "../example";
 import { relTime } from "../format";
 import { nucleiCommand } from "../links";
 import { productLabel } from "../products";
@@ -16,17 +18,6 @@ import { fileMark, parseStack } from "../stack";
 import { buildComponents, hasWeapon, limitUnknown, restoreComponents, type Component, type ComponentRow } from "../stackCheck";
 import type { EngagementSummary } from "../types";
 import { useProducts, useStackCheck } from "../useStackCheck";
-
-const EXAMPLE = `Nmap scan report for intranet.contoh.local (10.10.0.5)
-22/tcp   open  ssh           OpenSSH 7.4 (protocol 2.0)
-80/tcp   open  http          Apache httpd 2.4.49 ((Unix) PHP/7.4.3)
-3306/tcp open  mysql         MySQL 5.7.33
-Nmap scan report for vpn.contoh.local (10.10.0.9)
-443/tcp  open  ssl/http      Fortinet FortiGate 7.0.5
-Nmap scan report for app.contoh.local (10.10.0.12)
-8080/tcp open  http          Apache Tomcat 9.0.30
-8090/tcp open  http          Atlassian Confluence 7.13.0
-9200/tcp open  http          Elasticsearch REST API 1.4.2`;
 
 /** Same limit as worker/engagements.ts; a longer text is not saved, its components are. */
 const MAX_SAVED = 60_000;
@@ -286,9 +277,11 @@ function Stack({ id, go, engagements, onChanged }: Props) {
             <button disabled={!draft.name.trim()} className={btnPrimary}>Simpan</button>
           </div>
           <p className="basis-full text-xs text-slate-500">
-            {long || draft.frozen
-              ? "Teksnya lebih dari 60 ribu karakter, jadi yang disimpan hanya komponen yang terbaca."
-              : "Yang disimpan: teks ini dan komponennya, di database Cloudflare D1 milikmu."}
+            {IS_DEMO
+              ? "Di demo ini engagement hanya tersimpan di tab ini dan hilang saat halaman dimuat ulang."
+              : long || draft.frozen
+                ? "Teksnya lebih dari 60 ribu karakter, jadi yang disimpan hanya komponen yang terbaca."
+                : "Yang disimpan: teks ini dan komponennya, di database Cloudflare D1 milikmu."}
           </p>
         </form>
       )}
@@ -339,7 +332,7 @@ function Stack({ id, go, engagements, onChanged }: Props) {
                 />
               </label>
               {empty ? (
-                <button onClick={() => patch({ text: EXAMPLE })} className="hover:text-slate-100">Coba dengan contoh</button>
+                <button onClick={() => patch({ text: EXAMPLE_STACK })} className="hover:text-slate-100">Coba dengan contoh</button>
               ) : (
                 !draft.frozen && (
                   <button onClick={() => patch({ text: "", manual: [], dirty: true })} className="inline-flex items-center gap-1 hover:text-slate-100">
@@ -353,6 +346,12 @@ function Stack({ id, go, engagements, onChanged }: Props) {
           {indexError && (
             <p className="rounded-lg border border-red-500/40 bg-red-950/30 p-3 text-sm text-red-300">
               Daftar produk gagal dimuat. <button onClick={retryIndex} className="underline">Coba lagi</button>
+            </p>
+          )}
+          {IS_DEMO && index && (
+            <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">
+              Demo ini hanya memuat {index.rows.length} produk populer dengan CVE teratasnya, jadi produk lain akan tertulis tidak dikenali. Versi aslinya memuat
+              lebih dari 16 ribu produk.
             </p>
           )}
           {!empty && settled === draft.text && index && !rows.length && (

@@ -12,7 +12,7 @@
     "db:local": "wrangler d1 execute reconfeed --local --file ../db/schema.sql",
     "db:remote": "wrangler d1 execute reconfeed --remote --file ../db/schema.sql",
     "deploy": "npm run build && wrangler deploy",
-    "e2e:build": "VITE_DEMO=1 DEMO_BASE=/ vite build && cp e2e/demo.fixture.json dist-demo/demo.json",
+    "e2e:build": "VITE_DEMO=1 DEMO_BASE=/ vite build && cp e2e/fixtures/*.json dist-demo/",
     "e2e": "npm run e2e:build && playwright test"
   },
   "dependencies": {

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// UI smoke test on the demo build (fixture snapshot e2e/demo.fixture.json), served with the production
+// UI smoke test on the demo build (fixture snapshot e2e/fixtures), served with the production
 // security headers. Fails on any console error, which includes CSP violations (e.g. an inline style that
 // `style-src 'self'` blocks) and React runtime errors.
 
