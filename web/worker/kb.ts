@@ -104,7 +104,9 @@ export function matchRecent(saved: readonly Component[], recent: RecentIndex, si
     return { ...c, keys: (recent.vendors.get(product) ?? []).map((vendor) => [product, vendor] as const) };
   });
   const results = componentKeys(components).flatMap(([product, vendor]): KbResult[] => {
-    const cves = (recent.byKey.get(`${product}|${vendor}`) ?? []).filter((r) => r.cve.changed_at > since).map(({ cve: { products: _all, ...cve }, affected }) => ({ ...cve, affected }));
+    const cves = (recent.byKey.get(`${product}|${vendor}`) ?? [])
+      .filter((r) => r.cve.changed_at > since)
+      .map(({ cve: { products: _all, ...cve }, affected }) => ({ ...cve, affected }));
     return cves.length ? [{ product, vendor, total: cves.length, cves }] : [];
   });
   return checkStack(components, results).findings;

@@ -49,6 +49,7 @@ As an offensive security engineer (web, mobile, and infra VAPT), I need to know 
 - **Risk-based highlighting**: an item counts as *critical* if CVSS ≥ 9, it is in KEV, or CISA marks it as actively exploited. Priority also weighs public exploits, SSVC, EPSS, and watchlist matches.
 - **Watchlist**: vendors, products, and keywords (e.g. `Fortinet`, `Android`, `Laravel`), matched as whole words (`Go` does not hit `Google`). A new term is matched against every stored item right away, so old items are re-ranked instantly.
 - **Security & tech news**: BleepingComputer, The Hacker News, Krebs, SecurityWeek, Dark Reading, PortSwigger Research, Project Zero, and Indonesian media (detikInet). Full list in [Data sources](#data-sources).
+
 ### Bug bounty and trends
 
 - **Bug bounty catalogue**: about 900 public programs on HackerOne, Bugcrowd, Intigriti, and YesWeHack with rewards and in-scope targets. Search, follow, and copy targets or the root domains behind the wildcards for subdomain enumeration. A followed program's scope changes are ranked up and sent to Telegram; new wildcards and mobile apps are called out.
