@@ -93,5 +93,33 @@ describe("story clusters in the demo", () => {
     expect(page.find((i) => i.id === "news:lead")!.related?.map((r) => r.id)).toEqual(["news:m1"]);
     expect(queryItems(all, f({ sources: ["thn"] }), new Date(NOW)).items.map((i) => i.id)).toEqual(["news:m1"]);
     expect(stats(all, [], new Date(NOW)).categories[0].total).toBe(3);
+    // search by source name, like the API
+    expect(queryItems(all, f({ tab: "all", q: "Krebs" }), new Date(NOW)).items.map((i) => i.id)).toEqual(["news:solo"]);
+  });
+});
+
+describe("search finds a source by name, across categories (follow-up)", () => {
+  beforeEach(() => {
+    db.prepare("INSERT INTO items (id, category, source, title, published_at, fetched_at) VALUES (?, 'biz', 'techinasia', ?, ?, ?)")
+      .run("news:tia", "Korea's largest exits", iso(4), iso(4));
+  });
+  const all = async (q: string) =>
+    ((await (await call(`/items?q=${encodeURIComponent(q)}`)).json()) as { items: Item[] }).items.map((i) => i.id);
+
+  it("matches 'techinasia' / 'Tech in Asia' by source, from the Semua tab", async () => {
+    expect(await all("techinasia")).toEqual(["news:tia"]);
+    expect(await all("Tech in Asia")).toEqual(["news:tia"]);
+    expect(await all("korea")).toEqual(["news:tia"]); // biz item found from Semua when searching
+  });
+  it("without a search, Semua stays CVE + news", async () => {
+    expect((await items("")).length).toBeGreaterThan(0);
+    const res = (await (await call("/items")).json()) as { items: Item[] };
+    expect(res.items.map((i) => i.id)).not.toContain("news:tia");
+  });
+  it("stats lists feeds that need a look for the sidebar footer", async () => {
+    db.prepare(`INSERT INTO feed_health (source, feed, category, checked_at, entries, newest_at, last_new_at, last_count, stale_days, error)
+      VALUES ('rss', 'techinasia', 'biz', ?, 36, ?, NULL, 0, 3, NULL)`).run(iso(1), iso(24 * 5));
+    const s = (await (await call("/stats")).json()) as { feed_issues: unknown[] };
+    expect(s.feed_issues).toEqual([{ feed: "techinasia", status: "stale" }]);
   });
 });

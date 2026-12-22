@@ -101,6 +101,9 @@ export function buildStatsQuery(q: Pick<ItemQuery, "from" | "to" | "days">): { s
   };
 }
 
+/** Search text reduced to a source id without dashes: "Tech in Asia" -> "techinasia". */
+export const sourceKey = (q: string) => q.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 60);
+
 const marks = (xs: unknown[]) => xs.map(() => "?").join(", ");
 
 export function buildItemsQuery(q: ItemQuery): { sql: string; params: unknown[] } {
@@ -111,7 +114,8 @@ export function buildItemsQuery(q: ItemQuery): { sql: string; params: unknown[] 
   if (q.category && (CATEGORIES as readonly string[]).includes(q.category)) {
     where.push("category = ?");
     params.push(q.category);
-  } else if (!q.bookmarked) {
+  } else if (!q.bookmarked && !q.q?.trim()) {
+    // A search from "Semua" looks through every category (business, jobs, …), not just the mixed feed.
     where.push(`category IN (${MIXED_FEED.map((c) => `'${c}'`).join(", ")})`);
   }
   if (isEvents) {
@@ -124,8 +128,12 @@ export function buildItemsQuery(q: ItemQuery): { sql: string; params: unknown[] 
   if (q.q) {
     const fts = ftsQuery(q.q);
     if (fts) {
-      where.push("id IN (SELECT i.id FROM items_fts f JOIN items i ON i.rowid = f.rowid WHERE items_fts MATCH ?)");
-      params.push(fts);
+      // Also match the source by name ("techinasia", "tech in asia", "bleeping computer"), which is not
+      // in the indexed text.
+      where.push(
+        "(id IN (SELECT i.id FROM items_fts f JOIN items i ON i.rowid = f.rowid WHERE items_fts MATCH ?) OR replace(source, '-', '') = ?)",
+      );
+      params.push(fts, sourceKey(q.q));
     }
   }
   const tags = clean(q.tags, (t) => t.toLowerCase());
