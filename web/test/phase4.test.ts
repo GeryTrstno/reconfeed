@@ -315,6 +315,10 @@ describe("Telegram alerts", () => {
     event("cve:KEV", "kev", 1);
     ok = false;
     expect(await runAlerts(env, at(0))).toEqual({ sent: false, reason: "telegram 500" });
+    const fake = globalThis.fetch;
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("no network")));
+    expect(await runAlerts(env, at(0))).toEqual({ sent: false, reason: "Telegram tidak bisa dihubungi" });
+    vi.stubGlobal("fetch", fake);
     ok = true;
     expect(await runAlerts(env, at(-0.1))).toEqual({ sent: true });
     expect(await runAlerts({ ...env, TELEGRAM_BOT_TOKEN: undefined }, at(-1))).toEqual({ sent: false, reason: "telegram not configured" });

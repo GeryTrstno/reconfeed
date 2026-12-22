@@ -1,7 +1,7 @@
 # ReconFeed security self-assessment
 
 **Target:** the live deployment (Cloudflare Worker API + PWA behind Cloudflare Access) and this repository.
-**Date:** 2026-12-12, remediation verified 2026-12-14.
+**Date:** 2026-12-12, remediation verified 2026-12-14. Phase 4 code reviewed 2026-12-22.
 **Type:** authorized self-assessment of my own asset: white-box source review plus non-intrusive, unauthenticated black-box checks against the live host. No DoS, fuzzing, or brute force.
 **Assessor:** the repository owner, with AI-assisted code review (Claude).
 
@@ -51,6 +51,22 @@ The RSS fetcher stored each entry's `<link>` verbatim, and the card rendered it 
 - **No Access bypass.** Live checks: `/`, `/api/items`, `/.env`, `/.git/config` and `/wrangler.jsonc` all redirect to the Access login. A forged `Cf-Access-Jwt-Assertion` (`alg:none`) is ignored at the edge. Inside the Worker, the JWT is verified again (RS256 via the team JWKS, issuer and audience), and the API fails closed until both values are configured (`web/test/auth.test.ts`).
 - **No unsafe DOM sinks.** No `dangerouslySetInnerHTML`, `innerHTML` or `eval`; summaries are stripped to plain text at ingest.
 - **CI hardening.** Least-privilege `permissions`, `workflow_dispatch` input passed through env and regex-validated, actions pinned to commit SHAs, secret scanning (gitleaks) on the full history, CodeQL, Dependabot.
+
+## Phase 4 review (2026-12-22)
+
+Self-review of the code added in Phase 4, before the merge. The new data it handles is a client's scan output, which is more sensitive than anything stored before, and two new places where foreign text ends up outside the UI: exported reports and commands to copy.
+
+| Area | Risk | Control |
+|---|---|---|
+| Scan text of a client | Leaves the device, or ends up in the public demo | Parsed and matched in the browser; `/api/kb/match` accepts product names only. Stored only on "Simpan", in the private database. The demo export has no code path to `engagement`, `saved_view` or `bounty_follow`, and `test_demo_files_carry_public_data_only` checks its files |
+| Watchlist | An event of kind `critical` exists only for watchlist matches, so publishing it would reveal the terms | Left out of the demo export, tested |
+| Commands to copy (nuclei, Metasploit, searchsploit) | Command injection through a feed or through host names, which the scanned side controls (reverse DNS) | Built only from ids and paths that match an allowlist; targets only as plain `host:port` (`web/test/phase4.ui.test.ts`) |
+| Markdown and CSV export | Markup or spreadsheet formulas in CVE names and banners | Escaped; cells that start with `=`, `+`, `-` or `@` are quoted |
+| Stored engagements | Oversized or malformed input, later rendered and sent to Telegram | Size limits, known fields only (`cleanComponents`), HTML-escaped in messages |
+| New queries | SQL injection | Numbered parameters throughout; the text of a saved filter goes through the same parser as the URL |
+| Telegram alerts | Flooding the chat | One message per run at most, repeated items are remembered, the test button works once a minute |
+
+Accepted: a saved engagement is readable by whoever passes Cloudflare Access and by whoever holds the D1 token. For work under an NDA, use *Cek Stack* without saving, or delete the engagement afterwards.
 
 ## Not covered
 

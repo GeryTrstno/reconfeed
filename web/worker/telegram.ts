@@ -68,7 +68,8 @@ export const isNight = (now: Date) => {
   return hour >= 22 || hour < 6;
 };
 
-/** Send one HTML message to the owner's Telegram chat. No-op until the bot secrets are configured. */
+/** Send one HTML message to the owner's Telegram chat. No-op until the bot secrets are configured. Never throws: the
+ *  callers keep what was not sent for their next run. */
 export async function sendTelegram(env: Env, text: string, opts: { silent?: boolean } = {}): Promise<{ sent: boolean; reason?: string }> {
   if (!telegramReady(env)) return { sent: false, reason: "telegram not configured" };
   const resp = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
@@ -78,6 +79,8 @@ export async function sendTelegram(env: Env, text: string, opts: { silent?: bool
       chat_id: env.TELEGRAM_CHAT_ID, text, parse_mode: "HTML", link_preview_options: { is_disabled: true },
       ...(opts.silent ? { disable_notification: true } : {}),
     }),
-  });
+    signal: AbortSignal.timeout(10_000),
+  }).catch(() => null);
+  if (!resp) return { sent: false, reason: "Telegram tidak bisa dihubungi" };
   return resp.ok ? { sent: true } : { sent: false, reason: `telegram ${resp.status}` };
 }
