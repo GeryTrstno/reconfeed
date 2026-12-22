@@ -139,17 +139,21 @@ class Store:
                ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at""",
             [name, value])
 
-    def writes_today(self, day: str) -> int:
-        """Row writes of earlier runs on this UTC day, as saved by save_writes()."""
+    def write_counter(self) -> dict | None:
+        """What save_writes() stored last: {"day", "rows", "whole"}. None before the first run that counts."""
         try:
-            saved = json.loads(self.get_kv("d1_writes") or "")
+            return json.loads(self.get_kv("d1_writes") or "null")
         except ValueError:
-            return 0
-        return int(saved["rows"]) if saved.get("day") == day else 0
+            return None
 
     def save_writes(self, day: str) -> int:
-        total = self.writes_today(day) + self.rows_written
-        self.set_kv("d1_writes", json.dumps({"day": day, "rows": total}))
+        """Add this run's row writes to the total of the UTC day. `whole` tells that the day was counted from its
+        first run on; the day the counter starts has writes nobody counted (earlier runs, the schema update)."""
+        last = self.write_counter()
+        same_day = bool(last) and last["day"] == day
+        total = (last["rows"] if same_day else 0) + self.rows_written
+        whole = bool(last) and (not same_day or last.get("whole", False))
+        self.set_kv("d1_writes", json.dumps({"day": day, "rows": total, "whole": whole}))
         return total
 
     def save_feed_health(self, source: str, checked_at: str, feeds: list[dict]) -> None:

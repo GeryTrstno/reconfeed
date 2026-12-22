@@ -354,6 +354,39 @@ def test_new_signal_and_new_record_update_the_row(client, sig, tmp_path, load_js
         {"http server", "debian linux"}
 
 
+def record(load_json, cve, **over):
+    return {cve: next(c for c in load_json("nvd_mirror.json") if c["id"] == cve) | over}
+
+
+def test_nvd_changes_wait_while_there_is_no_budget(client, sig, tmp_path, load_json):
+    """NVD reports a change once: to the run whose time window it falls in."""
+    store, state = new_store(), {}
+    fill(store, client, sig, tmp_path, state)
+    text = [{"lang": "en", "value": "Request smuggling, now described properly."}]
+    changed = record(load_json, "CVE-2024-7777", descriptions=text)
+    # New, and only relevant because of the product it is in.
+    changed |= {"CVE-2026-4444": {**record(load_json, "CVE-2026-3333")["CVE-2026-3333"], "id": "CVE-2026-4444"}}
+    done = fill(store, client, sig, tmp_path, state, records=changed, budget=0)
+    assert (done["records"], done["new"], done["waiting"], done["written"]) == (0, 0, 2, 0)
+    later = NOW + timedelta(days=1)
+    done = fill(store, client, sig, tmp_path, state, now=later)
+    assert (done["records"], done["new"], done["waiting"]) == (1, 1, 0)
+    rows = {r["cve"]: r for r in store.execute("SELECT cve, title, changed_at FROM kb_cve")}
+    assert rows["CVE-2024-7777"]["title"].startswith("Request smuggling, now")
+    assert rows["CVE-2026-4444"]["changed_at"] == iso(later)       # news for the saved engagements
+    assert changes(store, lambda: fill(store, client, sig, tmp_path, state, now=later)) <= 1
+
+
+def test_nvd_changes_during_the_load_replace_the_mirrors_copy(client, sig, tmp_path, load_json):
+    store, state = new_store(), {}
+    fill(store, client, sig, tmp_path, state, budget=6)            # CVE-2024-7777 is not in yet
+    text = [{"lang": "en", "value": "Request smuggling, now described properly."}]
+    fill(store, client, sig, tmp_path, state, budget=0, records=record(load_json, "CVE-2024-7777", descriptions=text))
+    assert fill(store, client, sig, tmp_path, state)["waiting"] == 0 and state["loaded"] == kb.FORMAT
+    [row] = store.execute("SELECT title FROM kb_cve WHERE cve = 'CVE-2024-7777'")
+    assert row["title"].startswith("Request smuggling, now")
+
+
 def test_missing_cve_is_looked_up_once(client, sig, tmp_path):
     store, state = new_store(), {}
     fill(store, client, sig, tmp_path, state)
@@ -484,9 +517,27 @@ def test_kb_budget_leaves_room_for_the_feed():
     assert cli.kb_budget(store, {}, NOW.replace(hour=20)) == 10_000
     store.rows_written = 60_000
     assert store.save_writes("2026-12-11") == 60_000
+    tomorrow = NOW + timedelta(days=1)
     store.rows_written = 0
-    assert cli.kb_budget(store, {}, NOW) == 10_000
-    assert cli.kb_budget(store, {}, NOW + timedelta(days=1)) == 25_000
+    assert cli.kb_budget(store, {}, tomorrow) == 25_000
+    store.rows_written = 60_000
+    assert store.save_writes("2026-12-12") == 60_000
+    store.rows_written = 0
+    assert cli.kb_budget(store, {}, tomorrow) == 10_000
+
+
+@pytest.mark.parametrize("saved", ['{"day": "2026-12-11", "rows": 27011}', None])
+def test_kb_waits_when_the_day_was_not_counted_from_its_start(saved):
+    """The schema update and the fetches before the counter started wrote rows too, and nobody counted those."""
+    store = new_store()
+    store.write_limit = 100_000
+    if saved:                                                      # as the first version of the counter wrote it
+        store.set_kv("d1_writes", saved)
+    store.rows_written = 2_000
+    for _ in range(2):
+        store.save_writes("2026-12-11")
+        assert cli.kb_budget(store, {}, NOW) == 0
+    assert cli.kb_budget(store, {}, NOW + timedelta(days=1)) == 23_000 + 2_000
 
 
 def test_unfinished_load_is_reported_and_holds_back_the_trends(client, sig, tmp_path):

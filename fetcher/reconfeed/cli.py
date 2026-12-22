@@ -142,7 +142,8 @@ def run(store: Store, config: dict, only: set[str] | None = None, client: Polite
         _step(report, "trends", lambda: refresh_trends(store, now))
     if store.write_limit:
         _step(report, "d1", lambda: f"{store.rows_read:,} rows read, {store.rows_written:,} written this run, "
-                                    f"{store.save_writes(f'{now:%Y-%m-%d}'):,} of {store.write_limit:,} today")
+                                    f"{store.save_writes(f'{now:%Y-%m-%d}'):,} counted today "
+                                    f"(limit {store.write_limit:,})")
 
     return report
 
@@ -165,9 +166,15 @@ def kb_budget(store: Store, cfg: dict, now) -> int:
     the dashboard stop working when the limit is reached."""
     if not store.write_limit:
         return 10**9
-    day = f"{now:%Y-%m-%d}"
-    # First run with this counter: assume what the fetcher used to write per hour before it skipped no-ops.
-    used = store.writes_today(day) if store.get_kv("d1_writes") else 3000 * now.hour
+    counter = store.write_counter()
+    if counter is None:                         # never counted: assume what the fetcher used to write per hour
+        used = 3000 * now.hour
+    elif counter["day"] != f"{now:%Y-%m-%d}":
+        used = 0
+    elif counter.get("whole"):
+        used = counter["rows"]
+    else:                                       # the day's total is unknown, and one portion has gone in already
+        return 0
     left = cfg.get("daily_writes", 70_000) - used - store.rows_written
     return max(0, min(cfg.get("writes_per_run", 25_000), left))
 
