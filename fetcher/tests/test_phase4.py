@@ -484,9 +484,27 @@ def test_kb_budget_leaves_room_for_the_feed():
     assert cli.kb_budget(store, {}, NOW.replace(hour=20)) == 10_000
     store.rows_written = 60_000
     assert store.save_writes("2026-12-11") == 60_000
+    tomorrow = NOW + timedelta(days=1)
     store.rows_written = 0
-    assert cli.kb_budget(store, {}, NOW) == 10_000
-    assert cli.kb_budget(store, {}, NOW + timedelta(days=1)) == 25_000
+    assert cli.kb_budget(store, {}, tomorrow) == 25_000
+    store.rows_written = 60_000
+    assert store.save_writes("2026-12-12") == 60_000
+    store.rows_written = 0
+    assert cli.kb_budget(store, {}, tomorrow) == 10_000
+
+
+@pytest.mark.parametrize("saved", ['{"day": "2026-12-11", "rows": 27011}', None])
+def test_kb_waits_when_the_day_was_not_counted_from_its_start(saved):
+    """The schema update and the fetches before the counter started wrote rows too, and nobody counted those."""
+    store = new_store()
+    store.write_limit = 100_000
+    if saved:                                                      # as the first version of the counter wrote it
+        store.set_kv("d1_writes", saved)
+    store.rows_written = 2_000
+    for _ in range(2):
+        store.save_writes("2026-12-11")
+        assert cli.kb_budget(store, {}, NOW) == 0
+    assert cli.kb_budget(store, {}, NOW + timedelta(days=1)) == 23_000 + 2_000
 
 
 def test_unfinished_load_is_reported_and_holds_back_the_trends(client, sig, tmp_path):
