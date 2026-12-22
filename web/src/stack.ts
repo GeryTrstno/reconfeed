@@ -58,7 +58,7 @@ class Collector {
 
   add(name: string, rawVersion: string | null | undefined, at?: string | null, more: { cpe?: ProductKey; soft?: boolean; distro?: boolean } = {}) {
     const label = name.replace(/\s+/g, " ").replace(/^["'`(]+|["'`,;:]+$/g, "").trim().slice(0, 80);
-    if (!/[a-z]{2}|^[cr]$/i.test(label) || this.items.size >= MAX_ITEMS) return;
+    if (!/[a-z]/i.test(label) || label.length < 2 || this.items.size >= MAX_ITEMS) return;
     const { version, distro } = cleanVersion(rawVersion);
     const id = `${normalize(label)}|${version ?? ""}`;
     const item = this.items.get(id);
@@ -125,6 +125,20 @@ function header(name: string, value: string, at: string | null, out: Collector) 
 }
 
 // --- nmap ----------------------------------------------------------------------------------------------------------------
+/** Windows build numbers as NTLM and SMB report them. The same build is a server and a desktop release; the server
+ *  name is used because their CVE lists hardly differ. */
+const WINDOWS_BUILD: Record<string, string> = {
+  "6.1.7601": "Windows Server 2008 R2 SP1", "6.2.9200": "Windows Server 2012", "6.3.9600": "Windows Server 2012 R2",
+  "10.0.14393": "Windows Server 2016", "10.0.17763": "Windows Server 2019", "10.0.20348": "Windows Server 2022",
+  "10.0.26100": "Windows Server 2025", "10.0.19045": "Windows 10 22H2", "10.0.22631": "Windows 11 23H2",
+};
+
+function windowsBuild(version: string, at: string | null, out: Collector) {
+  const build = version.split(".").slice(0, 3).join(".");
+  const name = WINDOWS_BUILD[build];
+  if (name) out.add(build.startsWith("10.") ? `${name} ${version}` : name, null, at);
+}
+
 /** What nmap prints for a service: product, version and CPE. Skips services that only name a protocol. */
 function service(product: string, version: string, extra: string, cpes: string[], at: string, out: Collector) {
   const known = cpes.map(parseCpe).filter((c) => c && !TOO_BROAD.has(c.key.join("|")) && !TOO_BROAD.has(`${c.key[0]}|`));
@@ -136,12 +150,15 @@ function service(product: string, version: string, extra: string, cpes: string[]
   // MariaDB announces itself as MySQL: "5.5.5-10.3.32-MariaDB-1:10.3.32+maria~focal".
   const maria = /(?:^|-)(\d+\.\d+\.\d+)-mariadb/i.exec(version);
   if (maria) return out.add("MariaDB", maria[1], at, { distro });
+  // "Microsoft DNS 6.1.7601 (1DB15D39) (Windows Server 2008 R2 SP1)"
+  const windows = /\bWindows Server 20\d\d(?: R2)?(?: SP\d)?/i.exec(`${name} ${extra}`)?.[0];
+  if (windows && !/ - \d{4}/.test(name)) out.add(windows, null, at);
+  if (/^microsoft (?:dns|ftpd|esmtp|windows)\b/i.test(name)) return;
   if (name && !/^(?:unknown|tcpwrapped)$/i.test(name)) {
     const cpe = known.find((c) => c && normalize(name).includes(c.key[0].split(" ")[0])) ?? known[0];
     const ver = version && cleanVersion(version).version ? `${version} ${extra}` : cpe?.version ?? version;
-    // Services of Windows itself (RPC, NetBIOS) say nothing about a product.
-    if (!/^microsoft windows (?:rpc|netbios|kerberos|active directory)|^microsoft terminal services$|^microsoft httpapi/i.test(name))
-      out.add(name, ver, at, { cpe: cpe?.key, distro });
+    // Services of Windows itself say nothing about a product.
+    if (!/^microsoft (?:terminal services|httpapi)/i.test(name)) out.add(name, ver, at, { cpe: cpe?.key, distro });
   } else for (const c of known) if (c) out.add(c.key[0], c.version, at, { cpe: c.key, distro });
   // "Apache httpd 2.4.49 ((Unix) PHP/7.4.3 OpenSSL/1.1.1k)"
   for (const [, n, v] of extra.matchAll(/([A-Za-z][\w.+-]*)\/v?(\d[\w.+~-]*)/g)) out.add(n, v, at, { distro });
@@ -211,9 +228,37 @@ function nmapText(lines: string[], out: Collector) {
       if (port[3]) service(...splitBanner(port[3].replace(/^syn-ack(?: ttl \d+)?\s+/, "")), [], at, out);
       continue;
     }
+    const os = /^\|\s+OS: (Windows (?:Server )?[\w.]+(?: R2)?)/.exec(line) ?? /^OS details: (?:Microsoft )?(Windows Server \d{4}(?: R2)?(?: SP\d)?)(?: build \d+)?$/.exec(line);
+    if (os) out.add(os[1], null, host || null);
+    const build = /^\|_?\s+Product_Version: (\d+\.\d+\.\d+)/.exec(line);
+    if (build) windowsBuild(build[1], host || null, out);
     const h = HEADER.exec(line);
     if (h) header(h[1], h[2], at || host || null, out);
   }
+}
+
+/** WPScan: WordPress itself, then every plugin and theme with its version on a later line. */
+function wpscan(lines: string[], out: Collector) {
+  let site: string | null = null;
+  let part: string | null = null;
+  const flush = (version: string | null = null) => {
+    if (part) out.add(part.replace(/[-_]/g, " "), version, site, { soft: !version });
+    part = null;
+  };
+  for (const line of lines) {
+    const url = /^\[\+\] URL: (\S+)/.exec(line);
+    if (url) site = place(url[1]);
+    const core = /^\[\+\] WordPress version (\d[\w.]*) identified/.exec(line);
+    if (core) out.add("WordPress", core[1], site);
+    const name = /^\[\+\] (?:WordPress theme in use: )?([a-z0-9][\w-]+)$/.exec(line.trim());
+    if (name) {
+      flush();
+      part = name[1];
+    }
+    const version = /^\s*\|\s*Version: (\d[\w.]*)/.exec(line);
+    if (version) flush(version[1]);
+  }
+  flush();
 }
 
 // --- Web fingerprinting -----------------------------------------------------------------------------------------------------
@@ -294,6 +339,7 @@ const NAMED = new RegExp(
   String.raw`^(.*?[\w+#)])["']?[\s/:@=_-]+["']?(?:versi(?:on)?|ver\.?)?\s*v?(${VERSION})(?:\s*,?\s*((?:u|update|cu|cumulative update|sp|service pack|patch|build|hotfix|r)\s?\d+\w*|r2))?(?:[\s(,"'].*)?$`,
   "i",
 );
+const TWO_NUMBERS = /^(.*[A-Za-z)][ -]\d{1,4}[a-z]?)\s+v?(\d+\.\d[\w.]*(?:-[\w.]+)*)(?:\s.*)?$/;
 /** "PHP8.1", "jQuery3.4.1", "MySQL8" */
 const GLUED = /^([A-Za-z][A-Za-z .+#-]{2,}?)(\d+(?:\.\d+)*)$/;
 
@@ -305,11 +351,15 @@ function plain(part: string, out: Collector) {
   if (/windows/i.test(text)) return out.add(text.replace(/\((.*?)\)/g, " $1 "), null);
   const sql = sqlServer(text);
   if (sql) return out.add(...sql);
+  // "Contact Form 7 5.3", "Visual Studio 2022 17.4.3": the first number belongs to the name.
+  const two = TWO_NUMBERS.exec(text);
+  if (two) return out.add(two[1], two[2], null, { distro: cleanVersion(text).distro });
   const m = NAMED.exec(text) ?? (isAlias(text) ? null : GLUED.exec(text));
   if (m) {
     const name = m[1].replace(/["':=<>~^]+\s*$/, "").replace(/\s+(?:versi(?:on)?|ver\.?|v)$/i, "");
     // The rest of the text can tell that it is a distribution package: "OpenSSH 8.2p1 Ubuntu 4ubuntu0.5".
-    return out.add(name, `${m[2].replace(/^v/i, "")}${m[3] ? ` ${m[3]}` : ""}`, null, { distro: cleanVersion(text).distro });
+    const vague = /\bor (?:later|newer|above)\b|\bke atas\b/i.test(text);
+    return out.add(name, vague ? null : `${m[2]}${m[3] ? ` ${m[3]}` : ""}`, null, { distro: cleanVersion(text).distro });
   }
   if (text.length <= 60 && text.split(/\s+/).length <= 6) out.add(text, null);
 }
@@ -320,7 +370,8 @@ const splitList = (line: string) =>
 
 export function parseStack(text: string): StackItem[] {
   const out = new Collector();
-  const input = text.replace(/\r\n?/g, "\n").trim();
+  // eslint-disable-next-line no-control-regex -- colour codes of terminal tools
+  const input = text.replace(/\r\n?/g, "\n").replace(/\x1b\[[0-9;]*m/g, "").trim();
   if (!input) return [];
   if (/<nmaprun\b|<host[\s>][\s\S]*<ports>/.test(input)) {
     nmapXml(input, out);
@@ -334,6 +385,10 @@ export function parseStack(text: string): StackItem[] {
     }
   }
   const lines = input.split("\n");
+  if (/WordPress Security Scanner|^\[\+\] WordPress version /m.test(input)) {
+    wpscan(lines, out);
+    return out.list();
+  }
   if (lines.some((l) => PORT_LINE.test(l.trim()) || /^Host: \S+.*\sPorts: /.test(l))) {
     nmapText(lines, out);
     return out.list();

@@ -45,13 +45,14 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-/** "7.4" against "7.4.30", "1.1.1" against "1.1.1k", "8.2" against "8.2p1": the stack may simply have left out the
+const same = (a: Token | undefined, b: Token | undefined) => !!a && !!b && a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+
+/** "7.4" against "7.4.30", "1.1.1" against "1.1.1k", "R2" against "R2 SP1": the stack may simply have left out the
  *  rest. Returns what is left of the bound, or null when the version is not a shorter form of it. */
 function missingPart(version: string, bound: string): Token[] | null {
   const v = tokenize(version);
   const b = tokenize(bound);
-  if (!v.length || v.length >= b.length || v.some((t) => t[0] !== NUM)) return null;
-  if (!v.every((t, i) => b[i][0] === NUM && b[i][1] === t[1])) return null;
+  if (!v.length || v.length >= b.length || !v.every((t, i) => same(t, b[i]))) return null;
   return b[v.length][0] === PRE_RELEASE ? null : b.slice(v.length);
 }
 
@@ -62,7 +63,7 @@ function holds(version: string, op: string, bound: string): Tri {
     // "7.4.*" and "9.1.x.x": the branch as a whole.
     const base = bound.replace(/(?:\.[x*])+$/i, "");
     const v = tokenize(version);
-    if (tokenize(base).every((t, i) => v[i] && v[i][0] === t[0] && v[i][1] === t[1] && v[i][2] === t[2]))
+    if (tokenize(base).every((t, i) => same(t, v[i])))
       return op === "<" || op === ">" ? "no" : "yes";
     if (missingPart(version, base)) return "maybe";
     if (op === "=") return "no";
@@ -82,16 +83,34 @@ function holds(version: string, op: string, bound: string): Tri {
   return ok ? "yes" : "no";
 }
 
-function inRange(version: string, range: string): Tri | null {
+/** Releases named after a year ("2019 cumulative update 12") and build numbers ("15.2.1118.7") do not compare. */
+const style = (v: string): "year" | "number" | "text" => {
+  const m = /^\D*?(\d+)/.exec(v);
+  return !/^v?\d/i.test(v) ? "text" : Number(m![1]) >= 1990 ? "year" : "number";
+};
+
+/** null: the range is not something this version can be held against. */
+function inRange(version: string, range: string, o: MatchOptions): Tri | null {
   let result: Tri = "yes";
   for (const part of range.split(",")) {
     const m = /^(>=|<=|>|<|=)\s*(.+)$/.exec(part.trim());
     if (!m) return null;
-    const r = holds(version, m[1], m[2]);
+    const v = o.alt && style(version) !== style(m[2]) && style(o.alt) === style(m[2]) ? o.alt : version;
+    if ((style(v) === "text") !== (style(m[2]) === "text")) return null;
+    let r = holds(v, m[1], m[2]);
+    if (r === "no" && o.lastOnly && m[1] === "=" && tokenize(v)[0]?.[1] === tokenize(m[2])[0]?.[1]
+      && (tokenize(v)[0]?.[1] !== 1 || tokenize(v)[1]?.[1] === tokenize(m[2])[1]?.[1]) && compareVersions(v, m[2]) < 0) r = "maybe";
     if (r === "no") return "no";
     if (r === "maybe") result = "maybe";
   }
   return result;
+}
+
+export interface MatchOptions {
+  /** The same version in the vendor's other notation: Exchange 15.2.1118.7 is 2019 cumulative update 12. */
+  alt?: string | null;
+  /** The vendor only names the last affected update (Oracle Java: "8u451" stands for everything before it too). */
+  lastOnly?: boolean;
 }
 
 /** One product of a CVE: `r` affected ranges, `fix` fixed versions. */
@@ -114,15 +133,21 @@ export interface Match {
 
 const upperBound = (range: string) => /(?:^|,)<(?!=)\s*([^,]+)/.exec(range)?.[1] ?? null;
 
-/** The fix for this version: the end of the matching range, else the lowest listed fix above the version. */
+/** The fix for this version: the end of the matching range, else the next listed fix on the same branch. A fix on
+ *  another branch is left out: "upgrade 7.2.3 to 7.4.11" would be wrong advice when 7.2.13 exists. */
 function fixFor(version: string | null, range: string | null, fixes: string[] = []): string | null {
   const end = range && upperBound(range);
   if (end) return end;
   if (!version) return fixes.length === 1 ? fixes[0] : null;
-  return fixes.filter((f) => compareVersions(f, version) > 0).sort(compareVersions)[0] ?? null;
+  const v = tokenize(version);
+  const branch = (f: string) => {
+    const t = tokenize(f);
+    return same(t[0], v[0]) && (v.length < 3 || t.length < 3 || same(t[1], v[1]));
+  };
+  return fixes.filter((f) => branch(f) && compareVersions(f, version) > 0).sort(compareVersions)[0] ?? null;
 }
 
-export function matchVersion(version: string | null, entry: Pick<Affected, "r" | "fix">): Match {
+export function matchVersion(version: string | null, entry: Pick<Affected, "r" | "fix">, options: MatchOptions = {}): Match {
   const usable = entry.r.filter((r) => r !== "*" && !r.startsWith("~"));
   const text = entry.r.find((r) => r.startsWith("~") && r !== "~…");
   const undecided = (): Match => ({
@@ -132,14 +157,16 @@ export function matchVersion(version: string | null, entry: Pick<Affected, "r" |
   });
   if (!version || !usable.length) return undecided();
   let maybe: string | null = null;
+  let compared = 0;
   for (const range of usable) {
-    const r = inRange(version, range);
+    const r = inRange(version, range, options);
     if (r === "yes") return { verdict: "yes", range, fix: fixFor(version, range, entry.fix) };
     if (r === "maybe") maybe ??= range;
+    if (r) compared++;
   }
   if (maybe) return { verdict: "maybe", range: maybe, fix: fixFor(version, maybe, entry.fix) };
-  // Nothing matched, but part of the list was free text or cut off: that is not a clean "no".
-  if (text || entry.r.includes("~…")) return undecided();
+  // Nothing matched, but part of the list was free text, cut off or in another notation: that is not a clean "no".
+  if (text || !compared || entry.r.includes("~…")) return undecided();
   return { verdict: "no", range: null, fix: null };
 }
 
@@ -174,6 +201,8 @@ export function cleanVersion(raw: string | null | undefined): CleanVersion {
   const text = (raw ?? "").trim();
   const distro = DISTRO.test(text);
   let v = text.replace(/^(?:version|versi|ver\.?|v)\s*(?=\d)/i, "").replace(/^\d+:(?=\d)/, ""); // Debian epoch
+  const java = /^(?:1\.(\d)\.0_(\d+)|(\d)u(\d+))\b/i.exec(v); // 1.8.0_292, 8u292
+  if (java) return { version: `1.${java[1] ?? java[3]}.0 update ${Number(java[2] ?? java[4])}`, distro };
   const m = /^\d[\w.]*(?:\(\d+\)\w*)?(?:[-_+~][\w.]+)*/.exec(v);
   // "3.X - 4.X" and "9.6.0 or later" are nmap's way of saying that it could not tell.
   if (!m || /^\d+\.x\b/i.test(m[0]) || /\bor (?:later|newer|above)\b/i.test(v)) return { version: null, distro };
