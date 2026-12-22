@@ -237,9 +237,11 @@ CREATE TABLE IF NOT EXISTS kb_product (
 CREATE TABLE IF NOT EXISTS engagement (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   name       TEXT NOT NULL,
-  stack      TEXT NOT NULL,                   -- the pasted technology list or scan output
+  stack      TEXT NOT NULL DEFAULT '',        -- the pasted technology list or scan output (cut at 60K characters)
+  components TEXT NOT NULL DEFAULT '[]',      -- what was read from it: products and versions (web/src/stackCheck.ts)
   alert      INTEGER NOT NULL DEFAULT 0,      -- Telegram message when a new CVE matches
-  checked_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+  checked_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')), -- last opened: newer CVEs count as new
+  alert_since TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')), -- when the alert was switched on
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
 );
@@ -274,8 +276,8 @@ CREATE TABLE IF NOT EXISTS saved_view (
   name       TEXT NOT NULL,
   query      TEXT NOT NULL,
   alert      INTEGER NOT NULL DEFAULT 0,      -- Telegram message when new items match
-  seen_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
-  alerted_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+  seen_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')), -- last opened: later items count as new
+  alert_since TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')), -- when the alert was switched on
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
 );
 

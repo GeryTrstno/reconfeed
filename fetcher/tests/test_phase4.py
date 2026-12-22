@@ -307,8 +307,16 @@ def test_initial_load_picks_the_right_cves(client, sig, tmp_path):
         ["CVE-2021-41773", "CVE-2024-7777"]
     old = store.execute("SELECT name, msf, nuclei, edb FROM kb_cve WHERE cve = 'CVE-2016-0001'")[0]
     assert old["name"] == "Old" and json.loads(old["edb"]) == [{"id": 40000, "type": "webapps", "ok": 1}]
-    # Published days ago, so it is news; the 2016 one is not.
-    assert store.execute("SELECT changed_at FROM kb_cve WHERE cve = 'CVE-2026-3333'")[0]["changed_at"] == iso(NOW)
+    # Even a CVE of this month keeps its own date in the initial load, or a stack saved meanwhile would call it new.
+    assert store.execute("SELECT changed_at FROM kb_cve WHERE cve = 'CVE-2026-3333'")[0]["changed_at"] == \
+        "2026-12-10T00:00:00Z"
+
+
+def test_only_recent_cves_enter_as_news(sig):
+    sig = sig.part("CVE-0000-0000")
+    assert kb.became_relevant({"published": "2026-12-10"}, sig, NOW) == iso(NOW)
+    assert kb.became_relevant({"published": "2016-05-01"}, sig, NOW) == "2016-05-01T00:00:00Z"
+    assert kb.became_relevant({"published": "2016-05-01"}, {**sig, "kev": f"{NOW:%Y-%m-%d}"}, NOW) == iso(NOW)
 
 
 def test_load_is_spread_over_runs_and_resumes(client, sig, tmp_path):

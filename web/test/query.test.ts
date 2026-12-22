@@ -25,7 +25,8 @@ describe("buildItemsQuery", () => {
   });
   it("sorts events by start date and skips the recency window", () => {
     const { sql } = buildItemsQuery({ category: "event" });
-    expect(sql).toContain("ORDER BY event_start ASC");
+    expect(sql).toContain("event_start AS sort_at");
+    expect(sql).toContain("ORDER BY sort_at ASC");
     expect(sql).not.toContain("published_at, fetched_at) >=");
   });
 });
@@ -65,14 +66,14 @@ describe("advanced filters", () => {
       sources: ["nvd", "ghsa"],
       tags: ["rce", "RCE", "sqli"],
     });
-    expect(sql).toContain("IN (?, ?)) "); // severity: bogus dropped
+    expect(sql).toMatch(/ELSE severity END\) IN \(\?\d+, \?\d+\)/); // severity: bogus dropped
     expect(sql).toContain("cvss >= ?");
     expect(sql).toContain("cvss <= ?");
     expect(sql).toContain("epss >= ?");
     expect(sql).toContain("in_kev = 1");
     expect(sql).toContain("has_exploit = 1");
-    expect(sql).toContain("source IN (?, ?)");
-    expect(sql).toContain("WHERE value IN (?, ?)"); // tags deduped case-insensitively
+    expect(sql).toMatch(/source IN \(\?\d+, \?\d+\)/);
+    expect(sql).toMatch(/WHERE value IN \(\?\d+, \?\d+\)/); // tags deduped case-insensitively
     expect(params).toEqual(expect.arrayContaining(["critical", "high", 7, 9.5, 0.1, "nvd", "ghsa", "rce", "sqli"]));
     expect(params).not.toContain("bogus");
   });

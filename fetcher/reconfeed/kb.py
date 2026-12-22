@@ -110,11 +110,13 @@ def notable(part: dict, products: set[str]) -> bool:
             and _severe(part["cvss"], part["vector"], (part["ssvc"] or "").split("/")[0]))
 
 
-def became_relevant(part: dict, sig: dict, now: datetime) -> str:
+def became_relevant(part: dict, sig: dict, now: datetime, backfill: bool = False) -> str:
     """changed_at of a CVE that is new to the knowledge base: now if it is news, otherwise its own date, so
-    the initial load does not announce thousands of old CVEs."""
+    the initial load (which takes two days of D1's write quota) does not announce thousands of CVEs as new."""
     newest = max(part["published"] or "", sig["kev"] or "")
-    return iso(now) if not newest or newest >= f"{now - RECENT:%Y-%m-%d}" else f"{newest}T00:00:00Z"
+    if not newest or (not backfill and newest >= f"{now - RECENT:%Y-%m-%d}"):
+        return iso(now)
+    return f"{newest}T00:00:00Z"
 
 
 # --- NVD mirror ----------------------------------------------------------------------------------------------
@@ -376,7 +378,7 @@ def update(store, client, signals: Signals, records: dict[str, dict], *, now: da
     rows = []
     for cve in sorted(fresh, key=signals.rank):
         part, sig = fresh[cve], signals.part(cve)
-        relevant = became_relevant(part, sig, now)
+        relevant = became_relevant(part, sig, now, backfill=cve in loaded and cve not in records)
         if not purse.take(1 + len(_pairs(part["products"], cve)) + (relevant >= "2026-12-01")):
             left_out += 1
             continue

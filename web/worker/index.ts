@@ -1,14 +1,24 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import { accessAuth } from "./auth";
+import { runAlerts, sendSampleAlert } from "./alerts";
 import { sendDigest } from "./digest";
 import { cached, invalidate } from "./cache";
-import { assessHealth, checkSources, dispatchFetch, loadHealth } from "./ops";
-import { indexTerm } from "./watch";
+import { engagements } from "./engagements";
 import type { Env } from "./env";
-import { buildItemsQuery, buildStatsQuery, CATEGORIES, ISO_NOW, type ItemQuery } from "./query";
+import { parseItem } from "./item";
+import { kb } from "./kb";
+import { assessHealth, checkSources, dispatchFetch, loadHealth } from "./ops";
+import { programs } from "./programs";
+import { buildCountQuery, buildEscalatedCount, buildItemsQuery, buildStatsQuery, CATEGORIES, ISO_NOW, parseItemQuery, type ItemQuery } from "./query";
+import { loadSettings, parseSettings, writeState } from "./state";
+import { telegramReady } from "./telegram";
+import { views } from "./views";
+import { indexTerm } from "./watch";
 
+// Keep in step with wrangler.jsonc.
 const DIGEST_CRON = "0 0 * * *";
+const ALERT_CRON = "32 */2 * * *";
 
 const app = new Hono<{ Bindings: Env }>().basePath("/api");
 
@@ -31,23 +41,12 @@ app.use("*", async (c, next) => {
   c.header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
 });
 
-const flag = (v: string | undefined) => v === "1" || v === "true";
-const list = (v: string | undefined) => (v ? v.slice(0, 1000).split(",") : undefined);
-const num = (v: string | undefined) => (v != null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : undefined);
 const ID_RE = /^(cve|news|ctf|ghsa|edb|bounty|job):[\w.:-]{1,120}$/;
 
-function parseItem(row: Record<string, unknown>): Record<string, unknown> & { id: string } {
-  return {
-    ...row,
-    id: row.id as string,
-    tags: JSON.parse((row.tags as string) || "[]"),
-    extra: JSON.parse((row.extra as string) || "{}"),
-    watch_hits: JSON.parse((row.watch_hits as string) || "[]"),
-    in_kev: !!row.in_kev,
-    has_exploit: !!row.has_exploit,
-    is_critical: !!row.is_critical,
-  };
-}
+app.route("/", kb);
+app.route("/", engagements);
+app.route("/", views);
+app.route("/", programs);
 
 // Other outlets' write-ups of the stories on this page (cluster leads only), for the "+N sumber" row.
 async function clusterMembers(db: D1Database, ids: string[]) {
@@ -72,29 +71,7 @@ async function clusterMembers(db: D1Database, ids: string[]) {
 }
 
 app.get("/items", async (c) => {
-  const p = c.req.query();
-  const query: ItemQuery = {
-    category: p.category,
-    q: p.q?.slice(0, 200),
-    tags: list(p.tag),
-    sources: list(p.source),
-    severity: list(p.severity),
-    cvss_min: num(p.cvss_min),
-    cvss_max: num(p.cvss_max),
-    epss_min: num(p.epss_min),
-    kev: flag(p.kev),
-    exploit: flag(p.exploit),
-    from: p.from,
-    to: p.to,
-    unread: flag(p.unread),
-    bookmarked: flag(p.bookmarked),
-    critical: flag(p.critical),
-    watch: flag(p.watch),
-    sort: p.sort === "priority" ? "priority" : "recent",
-    days: p.days ? Number(p.days) || 14 : 14,
-    limit: p.limit ? Number(p.limit) || 30 : 30,
-    offset: p.offset ? Number(p.offset) || 0 : 0,
-  };
+  const query = parseItemQuery(c.req.query());
   const { sql, params } = buildItemsQuery(query);
   const { results } = await c.env.DB.prepare(sql).bind(...params).all();
   const limit = Number(params[params.length - 2]) - 1;
@@ -113,20 +90,20 @@ app.get("/stats", async (c) => {
   const db = c.env.DB;
   const p = c.req.query();
   // Same window as /items, so a badge never promises more than the list shows.
-  const win = buildStatsQuery({ days: p.days ? Number(p.days) || 14 : 14, from: p.from, to: p.to });
-  const [cats, crit, sources] = await db.batch([
-    db.prepare(win.sql).bind(...win.params),
-    db.prepare(`SELECT count(*) AS n FROM items WHERE (in_kev = 1 OR cvss >= 9)
-      AND coalesce(published_at, fetched_at) >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 days')`),
+  const window = { days: Number(p.days) || 14, from: p.from, to: p.to };
+  const [cats, crit, escalated, sources] = await db.batch([
+    ...[buildStatsQuery(window), buildCountQuery({ category: "cve", critical: true, days: 1 }), buildEscalatedCount(window)]
+      .map(({ sql, params }) => db.prepare(sql).bind(...params)),
     db.prepare("SELECT source, last_run, last_success, last_status, last_count FROM fetch_state ORDER BY source"),
   ]);
+  const n = (r: D1Result) => (r.results[0] as { n: number } | undefined)?.n ?? 0;
   // Feeds that need a look (stale/empty/failing), so the sidebar footer doesn't say "all OK" while a feed
   // has silently stopped publishing.
   const { assessedFeeds } = await loadHealth(db);
   const feed_issues = assessedFeeds
     .filter((f) => f.status !== "ok" && f.status !== "unknown")
     .map((f) => ({ feed: f.feed, status: f.status }));
-  return c.json({ categories: cats.results, critical_24h: (crit.results[0] as { n: number })?.n ?? 0, sources: sources.results, feed_issues });
+  return c.json({ categories: cats.results, critical_24h: n(crit), escalated: n(escalated), sources: sources.results, feed_issues });
 });
 
 // Settings > Kesehatan sumber: every source's last run plus per-feed health (silent-zero feeds show up).
@@ -147,26 +124,21 @@ app.get("/health", async (c) => {
 // Right-hand panel on wide screens: what deserves attention right now.
 app.get("/highlights", cached(300), async (c) => {
   const db = c.env.DB;
-  const cols = "id, category, source, title, url, cvss, epss, in_kev, has_exploit, event_start, event_end, extra, watch_hits, priority";
-  const [crit, events, watch, bounty] = await db.batch<Record<string, unknown>>([
-    db.prepare(`SELECT ${cols} FROM v_items WHERE category = 'cve' AND is_critical = 1
-      AND coalesce(published_at, fetched_at) >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 days')
-      ORDER BY priority DESC, coalesce(published_at, fetched_at) DESC LIMIT 6`),
-    db.prepare(`SELECT ${cols} FROM v_items WHERE category = 'event' AND event_start >= ${ISO_NOW}
-      ORDER BY event_start ASC LIMIT 6`),
-    db.prepare(`SELECT ${cols} FROM v_items WHERE is_watched = 1 AND category <> 'event'
-      AND coalesce(published_at, fetched_at) >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 days')
-      ORDER BY priority DESC LIMIT 6`),
-    db.prepare(`SELECT ${cols} FROM v_items WHERE category = 'bounty' AND json_extract(extra, '$.kind') = 'new'
+  const top = (q: ItemQuery) => {
+    const { sql, params } = buildItemsQuery({ sort: "priority", limit: 6, ...q });
+    return db.prepare(sql).bind(...params);
+  };
+  const [critical, escalated, watch, events, bounty] = await db.batch<Record<string, unknown>>([
+    top({ category: "cve", critical: true, days: 3 }),
+    top({ category: "cve", escalated: true, days: 7 }),
+    top({ anyCategory: true, watch: true, days: 3 }),
+    db.prepare(`SELECT * FROM v_items WHERE category = 'event' AND event_start >= ${ISO_NOW} ORDER BY event_start ASC LIMIT 6`),
+    db.prepare(`SELECT * FROM v_items WHERE category = 'bounty' AND (is_followed = 1 OR json_extract(extra, '$.kind') = 'new')
       AND coalesce(published_at, fetched_at) >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-7 days')
-      ORDER BY coalesce(published_at, fetched_at) DESC LIMIT 5`),
+      ORDER BY is_followed DESC, coalesce(published_at, fetched_at) DESC LIMIT 5`),
   ]);
-  return c.json({
-    critical: crit.results.map(parseItem),
-    events: events.results.map(parseItem),
-    watch: watch.results.map(parseItem),
-    bounty: bounty.results.map(parseItem),
-  });
+  const list = (r: D1Result<Record<string, unknown>>) => r.results.slice(0, 6).map(parseItem);
+  return c.json({ critical: list(critical), escalated: list(escalated), watch: list(watch), events: list(events), bounty: list(bounty) });
 });
 
 app.get("/tags", cached(600), async (c) => {
@@ -215,8 +187,12 @@ app.post("/items/read-all", async (c) => {
   const cats = (c.req.query("category") ?? "").split(",").filter((x) => (CATEGORIES as readonly string[]).includes(x));
   await c.env.DB.prepare(
     `INSERT INTO item_state (item_id, read_at)
-     SELECT id, ${ISO_NOW} FROM items WHERE (?1 IS NULL OR category IN (SELECT value FROM json_each(?1)))
-       AND coalesce(published_at, fetched_at) >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-30 days')
+     SELECT id, ${ISO_NOW} FROM (
+       SELECT id, category FROM items WHERE coalesce(published_at, fetched_at) >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-30 days')
+       UNION -- older CVEs that are back in the list because they escalated
+       SELECT i.id, i.category FROM item_event e CROSS JOIN items i ON i.id = e.item_id
+         WHERE e.at >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-30 days'))
+     WHERE ?1 IS NULL OR category IN (SELECT value FROM json_each(?1))
      ON CONFLICT(item_id) DO UPDATE SET read_at = coalesce(item_state.read_at, excluded.read_at)`,
   ).bind(cats.length ? JSON.stringify(cats) : null).run();
   return c.json({ ok: true });
@@ -254,19 +230,31 @@ app.delete("/watchlist/:id", async (c) => {
   return c.json({ ok: true });
 });
 
-// Manual digest trigger, limited to once a minute so it cannot be used to spam the chat (pentest F5).
-app.post("/digest/test", async (c) => {
-  const db = c.env.DB;
-  const claimed = await db
+app.get("/settings", async (c) => c.json({ alerts: await loadSettings(c.env.DB), telegram: telegramReady(c.env) }));
+
+app.put("/settings", async (c) => {
+  const body = await c.req.json<{ alerts?: unknown }>().catch(() => null);
+  if (!body?.alerts) return c.json({ error: "alerts is required" }, 400);
+  const alerts = parseSettings(body.alerts);
+  await writeState(c.env.DB, "settings", JSON.stringify(alerts)).run();
+  return c.json({ alerts, telegram: telegramReady(c.env) });
+});
+
+// Manual triggers, each limited to once a minute so they cannot be used to spam the chat (pentest F5).
+const manual = (key: string, send: (env: Env) => Promise<{ sent: boolean; reason?: string }>) => async (c: Context<{ Bindings: Env }>) => {
+  const claimed = await c.env.DB
     .prepare(
-      `INSERT INTO alert_state (key, value, updated_at) VALUES ('digest_test', '', ${ISO_NOW})
+      `INSERT INTO alert_state (key, value, updated_at) VALUES (?, '', ${ISO_NOW})
        ON CONFLICT(key) DO UPDATE SET updated_at = excluded.updated_at
        WHERE alert_state.updated_at < strftime('%Y-%m-%dT%H:%M:%SZ','now','-60 seconds')`,
     )
+    .bind(key)
     .run();
   if (!claimed.meta.changes) return c.json({ sent: false, reason: "dibatasi 1x per menit, coba lagi sebentar" });
-  return c.json(await sendDigest(c.env));
-});
+  return c.json(await send(c.env));
+};
+app.post("/digest/test", manual("digest_test", sendDigest));
+app.post("/alerts/test", manual("alert_test", (env) => sendSampleAlert(env)));
 
 app.notFound((c) => c.json({ error: "not found" }, 404));
 app.onError((err, c) => {
@@ -276,10 +264,15 @@ app.onError((err, c) => {
 
 export default {
   fetch: app.fetch,
-  // Cron Triggers (wrangler.jsonc): the daily digest, and every 2 hours the fetch dispatch + source health check.
+  // Cron Triggers (wrangler.jsonc): the daily digest; every 2 hours the fetch dispatch + source health check, and a
+  // quarter of an hour later the alerts on what that fetch brought in.
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
     if (event.cron === DIGEST_CRON) {
       ctx.waitUntil(sendDigest(env).then((r) => console.log("digest", JSON.stringify(r))));
+      return;
+    }
+    if (event.cron === ALERT_CRON) {
+      ctx.waitUntil(runAlerts(env).then((r) => console.log("alerts", JSON.stringify(r))));
       return;
     }
     ctx.waitUntil(

@@ -1,3 +1,5 @@
+import type { ItemEvent } from "./events";
+
 export type Category = "cve" | "news" | "event" | "biz" | "bounty" | "job";
 
 export interface Item {
@@ -24,6 +26,12 @@ export interface Item {
   watch_hits: string[];
   priority: number;
   is_critical: boolean;
+  /** Bug bounty item of a followed program. */
+  is_followed?: boolean;
+  /** What changed after the CVE was first stored: entered KEV, got an exploit, … */
+  events?: ItemEvent[];
+  /** When the list places it: publication, or the latest escalation. */
+  sort_at?: string | null;
   /** Other outlets' write-ups of the same story (this item leads the cluster). */
   related?: RelatedItem[];
   /** Demo snapshot only: id of the cluster's lead item when this item is folded into it. */
@@ -65,6 +73,8 @@ export interface HealthReport {
 export interface Stats {
   categories: { category: Category; total: number; unread: number }[];
   critical_24h: number;
+  /** CVEs that escalated in the list's time window. */
+  escalated?: number;
   sources: { source: string; last_run: string; last_success: string | null; last_status: string; last_count: number }[];
   /** Feeds that are stale, empty or failing (absent in the demo). */
   feed_issues?: { feed: string; status: FeedStatus }[];
@@ -96,6 +106,8 @@ export interface Filters {
   exploit: boolean;
   critical: boolean;
   watch: boolean;
+  /** Only CVEs that escalated after they were first stored. */
+  escalated: boolean;
   unread: boolean;
   sort: "recent" | "priority";
   days: number;
@@ -110,7 +122,46 @@ export interface Facets {
 
 export interface Highlights {
   critical: Item[];
+  escalated?: Item[];
   events: Item[];
   watch: Item[];
   bounty?: Item[];
+}
+
+/** A filter combination kept under a name; `query` is the URL hash. */
+export interface SavedView {
+  id: number;
+  name: string;
+  query: string;
+  alert: boolean;
+  /** Items that arrived since it was last opened, up to 100. */
+  fresh: number;
+}
+
+export interface AlertSettings {
+  escalation: "kev" | "watch" | "off";
+  programs: boolean;
+}
+
+export interface Program {
+  id: string;
+  platform: string;
+  name: string;
+  url: string | null;
+  bounty: number;
+  min: number | null;
+  max: number | null;
+  currency: string | null;
+  assets: string[];
+  wildcards: number;
+  targets: number;
+  first_seen: string;
+  /** Null: unchanged since the catalogue was first loaded. */
+  changed_at: string | null;
+}
+
+export interface ProgramDetail {
+  /** [target, asset tag] */
+  targets: [string, string | null][];
+  activity: Item[];
 }

@@ -62,6 +62,37 @@ export interface ItemQuery {
   offset?: number;
 }
 
+const flag = (v: string | undefined) => v === "1" || v === "true";
+const list = (v: string | undefined) => (v ? v.slice(0, 1000).split(",") : undefined);
+const num = (v: string | undefined) => (v != null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : undefined);
+
+/** Request parameters of /items (written by itemsParams in src/filters.ts) as a query. */
+export function parseItemQuery(p: Record<string, string | undefined>): ItemQuery {
+  return {
+    category: p.category,
+    q: p.q?.slice(0, 200),
+    tags: list(p.tag),
+    sources: list(p.source),
+    severity: list(p.severity),
+    cvss_min: num(p.cvss_min),
+    cvss_max: num(p.cvss_max),
+    epss_min: num(p.epss_min),
+    kev: flag(p.kev),
+    exploit: flag(p.exploit),
+    from: p.from,
+    to: p.to,
+    unread: flag(p.unread),
+    bookmarked: flag(p.bookmarked),
+    critical: flag(p.critical),
+    watch: flag(p.watch),
+    escalated: flag(p.escalated),
+    sort: p.sort === "priority" ? "priority" : "recent",
+    days: Number(p.days) || 14,
+    limit: Number(p.limit) || 30,
+    offset: Number(p.offset) || 0,
+  };
+}
+
 /** Turn free text into a safe FTS5 query: every token quoted, prefix-matched, AND-ed. */
 export function ftsQuery(input: string): string | null {
   const tokens = input
@@ -249,21 +280,25 @@ export function buildCountQuery(q: ItemQuery): { sql: string; params: unknown[] 
   return { sql: `SELECT count(*) AS n FROM (${listArms(q, p).join(" UNION ALL ")})`, params: p.values };
 }
 
-/** Items matching a saved filter that arrived or escalated after `since`, whatever its day window says. */
-export function buildArrivals(q: ItemQuery, since: string, limit: number, countOnly = false): { sql: string; params: unknown[] } {
+/** Items matching a saved filter that arrived or escalated after `since`, whatever its day window says. `exclude`
+ *  lists ids that were already shown elsewhere. */
+export function buildArrivals(
+  q: ItemQuery, since: string, limit: number, o: { count?: boolean; columns?: string; exclude?: string[] } = {},
+): { sql: string; params: unknown[] } {
   const p = new Params();
   const at = p.add(since);
   const where = conditions(q, p);
   if (q.category === "event") where.push(`coalesce(event_end, event_start) >= ${ISO_NOW}`);
   if (q.from || q.to) where.push(within(PUBLISHED, timeBounds(q, p)) || "1");
+  if (o.exclude?.length) where.push(`id NOT IN (SELECT value FROM json_each(${p.add(JSON.stringify(o.exclude))}))`);
   const fetched = q.escalated ? "" : `SELECT id AS item_id FROM items WHERE fetched_at > ${at} UNION ALL `;
   const from = `FROM (SELECT DISTINCT item_id FROM (${fetched}SELECT item_id FROM item_event WHERE at > ${at})) n
       CROSS JOIN v_items ON id = n.item_id${where.length ? ` WHERE ${where.join(" AND ")}` : ""}`;
   const n = p.add(limit);
   return {
-    sql: countOnly
+    sql: o.count
       ? `SELECT count(*) AS n FROM (SELECT 1 ${from} LIMIT ${n})`
-      : `SELECT ${COLUMNS} ${from} ORDER BY priority DESC, ${PUBLISHED} DESC LIMIT ${n}`,
+      : `SELECT ${o.columns ?? COLUMNS} ${from} ORDER BY priority DESC, ${PUBLISHED} DESC LIMIT ${n}`,
     params: p.values,
   };
 }
