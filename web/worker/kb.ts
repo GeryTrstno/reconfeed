@@ -69,37 +69,43 @@ export async function recentCves(db: D1Database, since: string, limit = 500): Pr
   return results.map((r) => JSON.parse(r.row) as RecentCve);
 }
 
-/** Components that had no product on file when the stack was saved get one when a new CVE names it. */
-function withNewProducts(components: readonly Component[], recent: readonly RecentCve[]): Component[] {
-  const byName = new Map<string, Component>();
-  const out = components.map((c) => ({ ...c, keys: [...c.keys] }));
-  for (const c of out) if (!c.manual && !c.keys.length && !c.related.length) byName.set(normalize(c.name), c);
-  if (byName.size) {
-    for (const cve of recent) {
-      for (const p of cve.products) {
-        const c = byName.get(p.p);
-        if (c && !c.keys.some((k) => k[1] === p.v)) c.keys.push([p.p, p.v]);
+/** The recent CVEs by product, built once for all stacks: the Worker has 10 ms of CPU per request. */
+export interface RecentIndex {
+  /** "product|vendor" */
+  byKey: Map<string, { cve: RecentCve; affected: Affected }[]>;
+  vendors: Map<string, string[]>;
+}
+
+export function indexRecent(recent: readonly RecentCve[]): RecentIndex {
+  const byKey: RecentIndex["byKey"] = new Map();
+  const vendors: RecentIndex["vendors"] = new Map();
+  for (const cve of recent) {
+    for (const affected of cve.products) {
+      const key = `${affected.p}|${affected.v}`;
+      const list = byKey.get(key);
+      if (list) list.push({ cve, affected });
+      else {
+        byKey.set(key, [{ cve, affected }]);
+        const known = vendors.get(affected.p);
+        if (known) known.push(affected.v);
+        else vendors.set(affected.p, [affected.v]);
       }
     }
   }
-  return out;
+  return { byKey, vendors };
 }
 
 /** The recent CVEs that affect these components, most useful first. */
-export function matchRecent(saved: readonly Component[], recent: readonly RecentCve[], since: string): Finding[] {
-  const components = withNewProducts(saved, recent);
-  const wanted = new Set(componentKeys(components).map((k) => k.join("|")));
-  const byKey = new Map<string, KbResult>();
-  for (const { products, ...cve } of recent) {
-    if (cve.changed_at <= since) continue;
-    for (const p of products) {
-      const key = `${p.p}|${p.v}`;
-      if (!wanted.has(key)) continue;
-      const r = byKey.get(key) ?? { product: p.p, vendor: p.v, total: 0, cves: [] };
-      r.cves.push({ ...cve, affected: p });
-      r.total++;
-      byKey.set(key, r);
-    }
-  }
-  return checkStack(components, [...byKey.values()]).findings;
+export function matchRecent(saved: readonly Component[], recent: RecentIndex, since: string): Finding[] {
+  // Components that had no product on file when the stack was saved get one when a new CVE names it.
+  const components = saved.map((c): Component => {
+    if (c.manual || c.keys.length || c.related.length) return c;
+    const product = normalize(c.name);
+    return { ...c, keys: (recent.vendors.get(product) ?? []).map((vendor) => [product, vendor] as const) };
+  });
+  const results = componentKeys(components).flatMap(([product, vendor]): KbResult[] => {
+    const cves = (recent.byKey.get(`${product}|${vendor}`) ?? []).filter((r) => r.cve.changed_at > since).map(({ cve: { products: _all, ...cve }, affected }) => ({ ...cve, affected }));
+    return cves.length ? [{ product, vendor, total: cves.length, cves }] : [];
+  });
+  return checkStack(components, results).findings;
 }

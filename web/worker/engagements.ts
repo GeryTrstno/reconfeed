@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import type { Component } from "../src/stackCheck";
 import type { ProductKey } from "../src/products";
 import type { Env } from "./env";
-import { matchRecent, recentCves } from "./kb";
+import { indexRecent, matchRecent, recentCves } from "./kb";
 import { ISO_NOW } from "./query";
 
 export const MAX_STACK = 60_000; // characters of pasted text that are kept; the components are kept in any case
@@ -54,7 +54,7 @@ export const parseComponents = (value: string): Component[] => {
 export async function countFresh(db: D1Database, rows: Pick<EngagementRow, "id" | "components" | "checked_at">[]): Promise<Map<number, number>> {
   if (!rows.length) return new Map();
   const since = rows.reduce((min, r) => (r.checked_at < min ? r.checked_at : min), rows[0].checked_at);
-  const recent = await recentCves(db, since);
+  const recent = indexRecent(await recentCves(db, since));
   return new Map(rows.map((r) => [r.id, matchRecent(parseComponents(r.components), recent, r.checked_at).length]));
 }
 

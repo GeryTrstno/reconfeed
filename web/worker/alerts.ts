@@ -4,7 +4,7 @@ import { eventLabel, type ItemEvent } from "../src/events";
 import type { Finding } from "../src/stackCheck";
 import { parseComponents, type EngagementRow } from "./engagements";
 import type { Env } from "./env";
-import { matchRecent, recentCves } from "./kb";
+import { indexRecent, matchRecent, recentCves } from "./kb";
 import { parseItem } from "./item";
 import { buildArrivals } from "./query";
 import { loadSettings, readState, writeState, type Settings } from "./state";
@@ -80,9 +80,9 @@ export async function collectAlerts(db: D1Database, settings: Settings, since: s
     .filter((i) => i.events.length);
   const shown = new Set(escalations.map((i) => i.id));
 
-  const recent = stacks.results.length
+  const recent = indexRecent(stacks.results.length
     ? await recentCves(db, stacks.results.reduce((min, r) => (later(since, r.alert_since) < min ? later(since, r.alert_since) : min), iso(now.getTime())))
-    : [];
+    : []);
   const engagements = stacks.results.map((r) => ({
     id: r.id, name: r.name,
     findings: fresh(matchRecent(parseComponents(r.components), recent, later(since, r.alert_since)), (f) => `e${r.id}:${f.cve.cve}`),
