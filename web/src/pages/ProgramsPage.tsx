@@ -105,7 +105,11 @@ export default function ProgramsPage({ id, go, onDetail }: Props) {
   const [error, setError] = useState(false);
   const [f, setF] = useState<ProgramFilters>(DEFAULT_PROGRAM_FILTERS);
   const [limit, setLimit] = useState(PAGE);
+  // Opened by a link from elsewhere, not by a click in the list: comes first, until the filters change.
+  const clicked = useRef("");
+  const [linked, setLinked] = useState(id);
   const patch = (p: Partial<ProgramFilters>) => {
+    setLinked("");
     setF((x) => ({ ...x, ...p }));
     setLimit(PAGE);
   };
@@ -119,9 +123,6 @@ export default function ProgramsPage({ id, go, onDetail }: Props) {
     );
   }, []);
 
-  // Opened by a link from elsewhere, not by a click in the list: comes first, whatever the filters say.
-  const clicked = useRef("");
-  const [linked, setLinked] = useState(id);
   useEffect(() => {
     if (id && id !== clicked.current) setLinked(id);
   }, [id]);

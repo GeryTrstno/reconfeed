@@ -175,6 +175,14 @@ describe("engagements", () => {
     expect((await get<{ fresh: number }[]>("/engagements"))[0].fresh).toBe(0);
   });
 
+  it("notices the first CVE of a product that was not on file when the stack was saved", async () => {
+    await call("/engagements", "POST", { name: "Klien C", components: [component({ id: "newapp|1.0", name: "NewApp", version: "1.0", keys: [] })] });
+    db.prepare("UPDATE engagement SET checked_at = ?").run(iso(48));
+    kbRow("CVE-2026-2001", [{ v: "acme", p: "newapp", r: ["<2.0"] }], { changed: iso(5) });
+    kbRow("CVE-2026-2002", [{ v: "acme", p: "newapp pro", r: ["<2.0"] }], { changed: iso(5) });
+    expect((await get<{ fresh: number }[]>("/engagements"))[0].fresh).toBe(1);
+  });
+
   it("rejects unusable input and cleans what it stores", async () => {
     expect((await call("/engagements", "POST", { name: "", components: [component()] })).status).toBe(400);
     expect((await call("/engagements", "POST", { name: "x", components: [] })).status).toBe(400);

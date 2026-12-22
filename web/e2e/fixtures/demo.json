@@ -29,7 +29,25 @@
      "due_date": "2026-12-26",
      "vendor": "Fortinet",
      "product": "FortiOS"
-    }
+    },
+    "ssvc": {
+     "e": "active",
+     "a": "yes",
+     "i": "total",
+     "t": "2026-12-19"
+    },
+    "affected": [
+     {
+      "v": "fortinet",
+      "p": "fortios",
+      "r": [
+       ">=7.0.0,<7.0.18"
+      ],
+      "fix": [
+       "7.0.18"
+      ]
+     }
+    ]
    }
   },
   {
@@ -188,7 +206,7 @@
    "id": "job:remoteok:1",
    "category": "job",
    "source": "remoteok",
-   "title": "Senior Penetration Tester \u2014 Acme",
+   "title": "Senior Penetration Tester — Acme",
    "url": "https://example.com/job-remoteok-1",
    "summary": null,
    "lang": "en",
@@ -208,7 +226,7 @@
    "extra": {
     "company": "Acme",
     "location": "Remote",
-    "salary": "$120,000\u2013$150,000"
+    "salary": "$120,000–$150,000"
    }
   },
   {
@@ -261,6 +279,50 @@
      "*.acme.example"
     ]
    }
+  },
+  {
+   "summary": null,
+   "severity": "high",
+   "epss": null,
+   "event_start": null,
+   "event_end": null,
+   "id": "cve:CVE-2026-11111",
+   "category": "cve",
+   "source": "nvd",
+   "title": "CVE-2026-11111: Acme Router command injection",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-11111",
+   "lang": "en",
+   "published_at": "2026-10-02T09:00:00Z",
+   "fetched_at": "2026-12-12T09:00:00Z",
+   "tags": [
+    "metasploit",
+    "cwe-78"
+   ],
+   "cvss": 8.8,
+   "in_kev": false,
+   "has_exploit": true,
+   "extra": {
+    "metasploit": [
+     {
+      "path": "exploit/linux/http/acme_router_rce",
+      "type": "exploit",
+      "name": "Acme Router RCE",
+      "rank": 600,
+      "check": true,
+      "stability": "safe"
+     }
+    ],
+    "cwes": [
+     "CWE-78"
+    ]
+   },
+   "events": [
+    {
+     "kind": "metasploit",
+     "at": "2026-12-20T04:00:00Z",
+     "detail": null
+    }
+   ]
   }
  ],
  "watchlist": [

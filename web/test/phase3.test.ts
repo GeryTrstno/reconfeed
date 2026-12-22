@@ -82,7 +82,7 @@ describe("story clusters in the demo", () => {
     fetched_at: iso(h), tags: [], severity: null, cvss: null, epss: null, in_kev: false, has_exploit: false, event_start: null,
     event_end: null, extra: {}, ...(lead ? { cluster_lead: lead } : {}),
   });
-  const state = { read: new Map(), bookmarks: new Map() };
+  const state = { read: new Map(), bookmarks: new Map(), follows: new Set<string>() };
   const all = [raw("news:lead", "bc", 5), raw("news:m1", "thn", 3, "news:lead"), raw("news:solo", "krebs", 1), raw("news:orphan", "sw", 2, "news:gone")]
     .map((r) => decorate(r, [], state));
   const f = (over: Partial<Filters> = {}): Filters => ({ ...DEFAULT_FILTERS, tab: "news", ...over });

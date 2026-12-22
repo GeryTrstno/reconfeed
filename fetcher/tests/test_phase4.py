@@ -7,7 +7,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from reconfeed import affected, cli, kb, trends
+from reconfeed import affected, cli, demo, kb, trends
 from reconfeed.http import PoliteClient
 from reconfeed.models import Item, iso, utcnow
 from reconfeed.sources import Context, bounty, epss, exploitdb, ghsa, kev, nvd, signals
@@ -494,3 +494,47 @@ def test_step_reports_missing_schema_without_failing():
     cli._step(report, "kb", missing)
     cli._step(report, "trends", lambda: 1 / 0)
     assert report["kb"].startswith("skipped") and report["trends"].startswith("ERROR")
+
+
+# --- Public demo ----------------------------------------------------------------------------------------------
+def test_demo_files_carry_public_data_only(tmp_path):
+    store = new_store()
+    now = iso(NOW)
+    recent = iso(utcnow() - timedelta(hours=5))
+    store.upsert([Item(id=f"cve:CVE-2020-{n}", category="cve", source="nvd", title="Old bug",
+                       published_at="2020-01-01T00:00:00Z") for n in (1, 2)])
+    for item, kind in (("cve:CVE-2020-1", "metasploit"), ("cve:CVE-2020-2", "critical")):
+        store.execute("INSERT INTO item_event (item_id, kind, at) VALUES (?, ?, ?)", [item, kind, recent])
+    products = [{"v": "apache", "p": "http server", "r": ["=2.4.49"], "fix": ["2.4.50"]},
+                {"v": "x", "p": "other", "r": ["*"]}]
+    for n, added in ((1, None), (2, "2021-11-03")):
+        store.execute("INSERT INTO kb_cve (cve, title, cvss, products, kev, changed_at) "
+                      "VALUES (?, 't', 7.5, ?, ?, ?)", [f"CVE-2021-{n}", json.dumps(products), added, now])
+        store.execute("INSERT INTO kb_product VALUES ('http server', 'apache', ?)", [f"CVE-2021-{n}"])
+    targets = [[f"{n}.acme.example", "web"] for n in range(150)]
+    store.execute("INSERT INTO bounty_program (id, platform, name, assets, targets_count, targets, first_seen, hash) "
+                  "VALUES ('h1:acme', 'hackerone', 'Acme', '[\"web\"]', 150, ?, ?, 'x')", [json.dumps(targets), now])
+    store.execute("INSERT INTO bounty_follow (program_id) VALUES ('h1:acme')")
+    store.execute("INSERT INTO engagement (name, stack) VALUES ('Secret Client', 'nginx 1.18')")
+    store.execute("INSERT INTO saved_view (name, query) VALUES ('Secret View', 'q=secret')")
+    store.set_kv("trends", json.dumps({"weeks": [], "events": {"kev": 2, "critical": 1}}))
+
+    demo.export(store, [], utcnow(), tmp_path / "demo.json")
+    text = {p.name: p.read_text() for p in tmp_path.iterdir()}
+    assert set(text) == {"demo.json", "demo-kb.json", "demo-programs.json", "demo-trends.json"}
+    items = json.loads(text["demo.json"])["items"]
+    # Back in the feed because of its new module; the other event would give the watchlist away.
+    assert [(i["id"], [e["kind"] for e in i["events"]]) for i in items] == [("cve:CVE-2020-1", ["metasploit"])]
+    [http] = json.loads(text["demo-kb.json"])
+    assert (http["product"], http["vendor"], http["total"]) == ("http server", "apache", 2)
+    assert [c["cve"] for c in http["cves"]] == ["CVE-2021-2", "CVE-2021-1"]
+    assert http["cves"][0]["affected"] == {"r": ["=2.4.49"], "fix": ["2.4.50"]}
+    [acme] = json.loads(text["demo-programs.json"])
+    assert (acme["id"], acme["targets"], len(acme["list"]), acme["assets"]) == ("h1:acme", 150, 100, ["web"])
+    assert json.loads(text["demo-trends.json"])["events"] == {"kev": 2}
+    assert not any(word in t for t in text.values() for word in ("Secret", "follow", "saved", "stack"))
+
+
+def test_demo_export_before_the_first_fetch(tmp_path):
+    demo.export(new_store(), [], utcnow(), tmp_path / "demo.json")
+    assert [(tmp_path / f"demo-{n}.json").read_text() for n in ("kb", "programs", "trends")] == ["[]", "[]", "null"]
