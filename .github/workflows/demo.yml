@@ -82,7 +82,7 @@ jobs:
           npx vite build
           cp "$RUNNER_TEMP"/demo*.json dist-demo/
           rm -f dist-demo/_headers   # Cloudflare-only file
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         if: steps.cfg.outputs.ready == 'true'
         with:
           path: web/dist-demo
