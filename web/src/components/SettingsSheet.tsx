@@ -1,8 +1,11 @@
 import { Activity, Send, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { activeFilters, parseFilters, TAB_KEYS } from "../filters";
 import { relTime, sourceLabel } from "../format";
-import type { FeedHealth, FeedStatus, HealthReport, Stats, WatchTerm } from "../types";
+import type { AlertSettings, FeedHealth, FeedStatus, HealthReport, SavedView, Stats, WatchTerm } from "../types";
+import { NAV } from "./Sidebar";
+import { btn, Switch } from "./ui";
 
 const FEED_STATUS: Record<FeedStatus, { label: string; dot: string; hint: string }> = {
   ok: { label: "normal", dot: "bg-emerald-400", hint: "Entri terbaru masih dalam batas wajar" },
@@ -94,7 +97,117 @@ function SourceHealth({ open, stats }: { open: boolean; stats: Stats | null }) {
   );
 }
 
-export function SettingsSheet({ open, onClose, stats, onChanged }: { open: boolean; onClose: () => void; stats: Stats | null; onChanged: () => void }) {
+const ESCALATION: { value: AlertSettings["escalation"]; label: string; hint: string }[] = [
+  { value: "kev", label: "Masuk KEV dan watchlist", hint: "Semua CVE yang masuk CISA KEV, plus eskalasi apa pun yang cocok dengan watchlist" },
+  { value: "watch", label: "Watchlist saja", hint: "Hanya CVE yang cocok dengan watchlist" },
+  { value: "off", label: "Mati", hint: "Tidak ada alert eskalasi" },
+];
+
+/** What Telegram is used for besides the daily digest. */
+function Alerts({ open }: { open: boolean }) {
+  const [alerts, setAlerts] = useState<AlertSettings | null>(null);
+  const [telegram, setTelegram] = useState(true);
+  const [msg, setMsg] = useState("");
+  useEffect(() => {
+    if (!open) return;
+    api.settings().then((s) => (setAlerts(s.alerts), setTelegram(s.telegram))).catch((e) => setMsg(String(e)));
+  }, [open]);
+  const save = (patch: Partial<AlertSettings>) => {
+    if (!alerts) return;
+    const next = { ...alerts, ...patch };
+    setAlerts(next);
+    api.saveSettings(next).catch(() => {
+      setAlerts(alerts);
+      setMsg("Gagal menyimpan. Coba lagi.");
+    });
+  };
+  const sample = async () => {
+    setMsg("Mengirim…");
+    const r = await api.testAlert().catch((e) => ({ sent: false, reason: String(e) }));
+    setMsg(r.sent ? "Contoh alert terkirim ✔" : `Tidak terkirim: ${r.reason}`);
+  };
+
+  return (
+    <section className="mb-7">
+      <h3 className="mb-1 font-medium">Alert Telegram</h3>
+      <p className="mb-3 text-sm text-slate-400">Dicek tiap 2 jam. Antara 22.00 dan 06.00 WIB pesannya masuk tanpa suara.</p>
+      {!telegram && (
+        <p className="mb-3 rounded-lg border border-amber-500/40 bg-amber-950/20 px-3 py-2 text-sm text-amber-100">
+          Bot Telegram belum dipasang, jadi belum ada yang terkirim. Isi secret <code>TELEGRAM_BOT_TOKEN</code> dan <code>TELEGRAM_CHAT_ID</code> di GitHub
+          Actions, lalu jalankan ulang workflow <i>deploy</i>.
+        </p>
+      )}
+      {alerts && (
+        <>
+          <fieldset className="space-y-1.5">
+            <legend className="mb-1.5 text-sm text-slate-300">Eskalasi CVE</legend>
+            {ESCALATION.map((o) => (
+              <label key={o.value} className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-800 px-3 py-2 text-sm has-checked:border-cyan-500/60 has-checked:bg-cyan-500/10">
+                <input type="radio" name="escalation" checked={alerts.escalation === o.value} onChange={() => save({ escalation: o.value })} className="mt-1 accent-cyan-500" />
+                <span>
+                  <span className="block font-medium text-slate-200">{o.label}</span>
+                  <span className="text-xs text-slate-500">{o.hint}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+          <div className="mt-3">
+            <Switch on={alerts.programs} onChange={(programs) => save({ programs })} label="Perubahan scope program bounty yang diikuti" />
+          </div>
+          <p className="mt-3 text-xs text-slate-500">Alert untuk filter tersimpan dan engagement dinyalakan di filter atau engagement-nya sendiri.</p>
+          <button onClick={sample} className={`mt-3 ${btn}`}>
+            <Send className="size-4" /> Kirim contoh alert
+          </button>
+        </>
+      )}
+      {msg && <p className="mt-2 text-sm text-slate-400">{msg}</p>}
+    </section>
+  );
+}
+
+/** "CVE & Advisory, "fortinet", Kritis" */
+function describe(query: string): string {
+  const f = parseFilters(query, TAB_KEYS);
+  return [f.tab !== "all" && NAV.find((n) => n.key === f.tab)?.label, f.q && `"${f.q}"`, ...activeFilters(f, sourceLabel).map((c) => c.label)].filter(Boolean).join(", ");
+}
+
+function Views({ views, onViews }: { views: SavedView[]; onViews: () => Promise<unknown> }) {
+  const [msg, setMsg] = useState("");
+  const change = (work: Promise<unknown>) => work.then(onViews).then(() => setMsg(""), () => setMsg("Gagal menyimpan. Coba lagi."));
+  return (
+    <section className="mb-7">
+      <h3 className="mb-1 font-medium">Filter tersimpan</h3>
+      <p className="mb-3 text-sm text-slate-400">Pasang filter di feed, lalu klik "Simpan filter" di sebelah chip-nya.</p>
+      <ul className="divide-y divide-slate-800 rounded-lg border border-slate-800">
+        {views.map((v) => (
+          <li key={v.id} className="flex items-center gap-3 px-3 py-2 text-sm">
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium">{v.name}</span>
+              <span className="block truncate text-xs text-slate-500">{describe(v.query)}</span>
+            </span>
+            <Switch on={v.alert} onChange={(alert) => change(api.putView(v.id, { alert }))} label="Alert" />
+            <button onClick={() => change(api.delView(v.id))} className="rounded p-1 text-slate-500 hover:text-red-400" aria-label={`Hapus filter ${v.name}`}>
+              <Trash2 className="size-4" />
+            </button>
+          </li>
+        ))}
+        {!views.length && <li className="px-3 py-2 text-sm text-slate-500">Belum ada.</li>}
+      </ul>
+      {msg && <p className="mt-2 text-sm text-red-300">{msg}</p>}
+    </section>
+  );
+}
+
+interface Props {
+  open: boolean;
+  onClose: () => void;
+  stats: Stats | null;
+  views: SavedView[];
+  onViews: () => Promise<unknown>;
+  onChanged: () => void;
+}
+
+export function SettingsSheet({ open, onClose, stats, views, onViews, onChanged }: Props) {
   const [terms, setTerms] = useState<WatchTerm[]>([]);
   const [term, setTerm] = useState("");
   const [kind, setKind] = useState("vendor");
@@ -176,10 +289,11 @@ export function SettingsSheet({ open, onClose, stats, onChanged }: { open: boole
           </ul>
         </section>
 
-        <SourceHealth open={open} stats={stats} />
+        <Views views={views} onViews={onViews} />
+        <Alerts open={open} />
 
-        <section>
-          <h3 className="mb-3 font-medium">Digest harian</h3>
+        <section className="mb-7">
+          <h3 className="mb-1 font-medium">Digest harian</h3>
           <p className="mb-3 text-sm text-slate-400">Dikirim ke Telegram tiap 07.00 WIB.</p>
           <button
             onClick={async () => {
@@ -192,6 +306,8 @@ export function SettingsSheet({ open, onClose, stats, onChanged }: { open: boole
           </button>
           {msg && <p className="mt-2 text-sm text-slate-400">{msg}</p>}
         </section>
+
+        <SourceHealth open={open} stats={stats} />
       </aside>
     </div>
   );

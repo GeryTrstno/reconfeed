@@ -368,31 +368,30 @@ function plain(part: string, out: Collector) {
 const splitList = (line: string) =>
   line.split(/\s*[;|\t]\s*|\s*,\s*(?![^(]*\))|\s+(?:\+|&|dan|and|\/)\s+(?=[A-Za-z])/i).filter((s) => s.trim());
 
+/** Line between the files of a multi-file upload; each one can be in its own format. */
+export const fileMark = (name: string) => `----- file: ${name.replace(/[\r\n]/g, " ")} -----`;
+const FILE_MARK = /^----- file: .* -----$/m;
+
 export function parseStack(text: string): StackItem[] {
   const out = new Collector();
   // eslint-disable-next-line no-control-regex -- colour codes of terminal tools
-  const input = text.replace(/\r\n?/g, "\n").replace(/\x1b\[[0-9;]*m/g, "").trim();
-  if (!input) return [];
-  if (/<nmaprun\b|<host[\s>][\s\S]*<ports>/.test(input)) {
-    nmapXml(input, out);
-    return out.list();
-  }
+  const clean = text.replace(/\r\n?/g, "\n").replace(/\x1b\[[0-9;]*m/g, "");
+  for (const part of clean.split(FILE_MARK)) if (part.trim()) parseOne(part.trim(), out);
+  return out.list();
+}
+
+function parseOne(input: string, out: Collector) {
+  if (/<nmaprun\b|<host[\s>][\s\S]*<ports>/.test(input)) return nmapXml(input, out);
   if (/^[[{]/.test(input)) {
     try {
-      if (json(JSON.parse(input), out)) return out.list();
+      if (json(JSON.parse(input), out)) return;
     } catch {
       /* not one JSON document: maybe one per line, or not JSON at all */
     }
   }
   const lines = input.split("\n");
-  if (/WordPress Security Scanner|^\[\+\] WordPress version /m.test(input)) {
-    wpscan(lines, out);
-    return out.list();
-  }
-  if (lines.some((l) => PORT_LINE.test(l.trim()) || /^Host: \S+.*\sPorts: /.test(l))) {
-    nmapText(lines, out);
-    return out.list();
-  }
+  if (/WordPress Security Scanner|^\[\+\] WordPress version /m.test(input)) return wpscan(lines, out);
+  if (lines.some((l) => PORT_LINE.test(l.trim()) || /^Host: \S+.*\sPorts: /.test(l))) return nmapText(lines, out);
   for (const raw of lines.slice(0, 5000)) {
     const line = raw.trim();
     if (!line) continue;
@@ -429,5 +428,4 @@ export function parseStack(text: string): StackItem[] {
     }
     for (const part of splitList(line)) plain(part, out);
   }
-  return out.list();
 }

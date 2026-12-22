@@ -1,4 +1,5 @@
 import type { ItemEvent } from "./events";
+import type { Component } from "./stackCheck";
 
 export type Category = "cve" | "news" | "event" | "biz" | "bounty" | "job";
 
@@ -164,4 +165,53 @@ export interface ProgramDetail {
   /** [target, asset tag] */
   targets: [string, string | null][];
   activity: Item[];
+}
+
+/** A saved stack of "Cek Stack" in the list. */
+export interface EngagementSummary {
+  id: number;
+  name: string;
+  alert: boolean;
+  checked_at: string;
+  updated_at: string;
+  /** Number of components. */
+  components: number;
+  /** CVEs that became relevant since it was last opened. */
+  fresh: number;
+}
+
+export interface Engagement extends Omit<EngagementSummary, "components" | "fresh"> {
+  /** The pasted text, as saved. */
+  stack: string;
+  components: Component[];
+}
+
+/** One name with its weekly counts, oldest week first; the last one is the current week. */
+export interface TrendRow {
+  name: string;
+  now: number;
+  /** Average of the weeks before. */
+  avg: number;
+  weeks: number[];
+  score: number;
+}
+
+/** Written by fetcher/reconfeed/trends.py. */
+export interface Trends {
+  generated_at: string;
+  /** Last day of each 7-day window, oldest first; the series below have the same length. */
+  weeks: string[];
+  baseline: number;
+  severe: number[];
+  exploited: number[];
+  kev: number[];
+  classes: TrendRow[];
+  /** name: "vendor|product" */
+  products: TrendRow[];
+  vendors: TrendRow[];
+  kev_vendors: { name: string; n: number }[];
+  new_kev: { cve: string; title: string; cvss: number | null; date: string; ransomware: boolean }[];
+  new_tools: { cve: string; title: string; cvss: number | null; at: string; kev: boolean; msf: boolean; nuclei: boolean; edb: boolean }[];
+  events: Record<string, number>;
+  topics: { tag: string; now: number; prev: number }[];
 }

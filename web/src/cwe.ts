@@ -1,0 +1,38 @@
+// Short names for the weakness classes that make up some 95% of the CVEs on file, in the words testers use.
+const NAMES: Record<number, string> = {
+  15: "External config control", 20: "Improper input validation", 22: "Path traversal", 23: "Relative path traversal", 59: "Symlink following",
+  73: "File path control", 74: "Injection", 77: "Command injection", 78: "OS command injection", 79: "XSS", 80: "Basic XSS", 88: "Argument injection",
+  89: "SQL injection", 90: "LDAP injection", 91: "XML injection", 93: "CRLF injection", 94: "Code injection", 95: "Eval injection",
+  98: "PHP file inclusion", 116: "Improper output encoding", 119: "Memory corruption", 120: "Buffer overflow", 121: "Stack buffer overflow",
+  122: "Heap buffer overflow", 125: "Out-of-bounds read", 126: "Buffer over-read", 129: "Array index validation", 130: "Length parameter mismatch",
+  131: "Buffer size miscalculation", 134: "Format string", 178: "Case sensitivity bug", 184: "Incomplete denylist", 190: "Integer overflow",
+  191: "Integer underflow", 197: "Numeric truncation", 200: "Information disclosure", 201: "Sensitive data in response", 203: "Observable discrepancy",
+  204: "Response discrepancy", 208: "Timing side channel", 209: "Verbose error message", 212: "Improper data removal", 248: "Uncaught exception",
+  250: "Unnecessary privileges", 252: "Unchecked return value", 264: "Permissions and access control", 266: "Incorrect privilege assignment",
+  269: "Privilege management", 276: "Insecure default permissions", 284: "Improper access control", 285: "Improper authorization",
+  287: "Improper authentication", 288: "Auth bypass, alternate path", 290: "Auth bypass by spoofing", 294: "Capture-replay",
+  295: "Certificate validation", 297: "Certificate host mismatch", 303: "Flawed auth algorithm", 304: "Missing auth step",
+  305: "Auth bypass by primary weakness", 306: "Missing authentication", 307: "No brute-force protection", 312: "Cleartext storage",
+  319: "Cleartext transmission", 321: "Hard-coded crypto key", 327: "Weak cryptography", 330: "Weak randomness", 345: "Data authenticity",
+  346: "Origin validation", 347: "Signature verification", 352: "CSRF", 354: "Integrity check", 359: "Personal data exposure", 362: "Race condition",
+  367: "TOCTOU race", 384: "Session fixation", 400: "Resource exhaustion", 401: "Memory leak", 404: "Improper resource release",
+  407: "Algorithmic complexity DoS", 409: "Decompression bomb", 415: "Double free", 416: "Use after free", 425: "Forced browsing",
+  427: "Search path hijacking", 428: "Unquoted service path", 434: "Unrestricted file upload", 436: "Interpretation conflict",
+  441: "Confused deputy", 444: "HTTP request smuggling", 451: "UI misrepresentation", 459: "Incomplete cleanup", 470: "Unsafe reflection",
+  476: "NULL pointer dereference", 488: "Cross-session data leak", 494: "Download without integrity check", 497: "System information exposure",
+  502: "Insecure deserialization", 522: "Weakly protected credentials", 532: "Secrets in log files", 538: "Sensitive file exposure",
+  552: "Files accessible externally", 601: "Open redirect", 611: "XXE", 613: "Session expiration", 617: "Reachable assertion",
+  636: "Failing open", 639: "IDOR", 640: "Weak password recovery", 653: "Improper isolation", 667: "Improper locking",
+  668: "Resource exposure", 674: "Uncontrolled recursion", 693: "Protection mechanism failure", 697: "Incorrect comparison",
+  706: "Incorrect name resolution", 732: "Incorrect permissions", 749: "Exposed dangerous method", 754: "Unchecked conditions",
+  770: "Missing rate or size limits", 772: "Resource leak", 787: "Out-of-bounds write", 789: "Excessive memory allocation",
+  798: "Hard-coded credentials", 807: "Untrusted input in security decision", 822: "Untrusted pointer dereference",
+  824: "Uninitialized pointer", 825: "Dangling pointer", 829: "Untrusted code inclusion", 835: "Infinite loop", 843: "Type confusion",
+  862: "Missing authorization", 863: "Incorrect authorization", 908: "Uninitialized resource", 913: "Dynamic code resource control",
+  915: "Mass assignment", 917: "Expression language injection", 918: "SSRF", 943: "NoSQL / query injection", 1188: "Insecure default initialization",
+  1236: "CSV injection", 1284: "Quantity validation", 1287: "Input type validation", 1321: "Prototype pollution", 1333: "ReDoS",
+  1336: "Template injection (SSTI)", 1390: "Weak authentication", 1392: "Default credentials",
+};
+
+/** "CWE-1333" -> "ReDoS"; null for a class without a short name. */
+export const cweName = (cwe: string): string | null => NAMES[Number(/^CWE-(\d+)$/i.exec(cwe)?.[1])] ?? null;

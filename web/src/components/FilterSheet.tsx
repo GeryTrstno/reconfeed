@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { sourceLabel } from "../format";
 import { activeFilters, clearedFilters, SEVERITIES } from "../filters";
 import type { Category, Facets, Filters } from "../types";
+import { Pill } from "./ui";
 
 interface Props {
   open: boolean;
@@ -44,21 +45,6 @@ const EPSS_PRESETS = [
   { v: 0.5, label: "≥ 50%" },
   { v: 0.9, label: "≥ 90%" },
 ];
-
-function Pill({ on, onClick, children, tone }: { on: boolean; onClick: () => void; children: React.ReactNode; tone?: string }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={on}
-      className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
-        on ? (tone ?? "border-cyan-500 bg-cyan-500/15 text-cyan-200") : "border-slate-700 text-slate-400 hover:text-slate-200"
-      }`}
-    >
-      {children}
-    </button>
-  );
-}
 
 function Section({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -168,6 +154,9 @@ export function FilterSheet({ open, onClose, f, update, facets, tags, count }: P
               </Pill>
               <Pill on={f.exploit} onClick={() => update({ exploit: !f.exploit })} tone="border-orange-500 bg-orange-500/15 text-orange-200">
                 Ada exploit
+              </Pill>
+              <Pill on={f.escalated} onClick={() => update({ escalated: !f.escalated })} tone="border-amber-500 bg-amber-500/15 text-amber-200">
+                Eskalasi
               </Pill>
               <Pill on={f.watch} onClick={() => update({ watch: !f.watch })}>★ Watchlist</Pill>
               <Pill on={f.unread} onClick={() => update({ unread: !f.unread })}>Belum dibaca</Pill>

@@ -1,4 +1,6 @@
-import { Bookmark, BookmarkCheck, Briefcase, Bug, CalendarDays, Check, ExternalLink, Flag, Layers, Newspaper, PanelRightOpen, ShieldAlert, TrendingUp, Undo2 } from "lucide-react";
+import { Bookmark, BookmarkCheck, Briefcase, Bug, CalendarDays, Check, ChevronsUp, ExternalLink, Flag, Layers, Newspaper, PanelRightOpen, ShieldAlert, TrendingUp, Undo2 } from "lucide-react";
+import { cweName } from "../cwe";
+import { eventDetail, eventLabel, headlineEvent } from "../events";
 import { bountyLabel, cvssClass, relTime, safeHref, sourceLabel, wib } from "../format";
 import type { Item } from "../types";
 
@@ -16,13 +18,16 @@ interface Props {
 }
 
 const ICON = { cve: ShieldAlert, news: Newspaper, event: Flag, biz: TrendingUp, bounty: Bug, job: Briefcase } as const;
-const HIDDEN_TAGS = new Set(["critical", "kev", "exploit-available", "new-program", "scope-update", "scope-added", "metasploit", "nuclei-template"]);
+const HIDDEN_TAGS = new Set(["critical", "kev", "exploit-available", "new-program", "scope-update", "scope-added", "metasploit", "nuclei-template", "wildcard-added", "mobile-added"]);
 const badge = "rounded-md px-1.5 py-0.5";
 
 export function ItemCard({ item, onOpen, onToggleRead, onToggleBookmark, onTag, onDetail, selected, isNew }: Props) {
   const Icon = ICON[item.category] ?? Newspaper;
   const read = !!item.read_at;
   const time = item.category === "event" ? null : item.published_at ?? item.fetched_at;
+  // Why an older CVE is at the top again.
+  const escalation = headlineEvent(item.events ?? []);
+  const ssvc = item.extra.ssvc?.e;
 
   return (
     <article
@@ -34,7 +39,7 @@ export function ItemCard({ item, onOpen, onToggleRead, onToggleBookmark, onTag, 
       className={`group relative cursor-pointer rounded-xl border p-4 transition ${selected ? "ring-2 ring-cyan-400/70" : ""} ${
         item.is_critical
           ? "border-red-500/40 bg-red-950/20"
-          : item.watch_hits.length
+          : item.watch_hits.length || item.is_followed
             ? "border-cyan-500/30 bg-cyan-950/10"
             : "border-slate-800 bg-slate-900/50"
       } ${read ? "opacity-60" : ""}`}
@@ -42,11 +47,22 @@ export function ItemCard({ item, onOpen, onToggleRead, onToggleBookmark, onTag, 
       <header className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-400">
         <Icon className="size-3.5 shrink-0" aria-hidden />
         <span className="font-medium text-slate-300">{sourceLabel(item.source)}</span>
-        {time && <time dateTime={time} title={wib(time)}>· {relTime(time)}</time>}
+        {time && <time dateTime={time} title={wib(time)}>· {escalation && "terbit "}{relTime(time)}</time>}
         {item.lang === "id" && <span className="rounded bg-slate-800 px-1.5 py-px">ID</span>}
         {!read && <span className="size-1.5 rounded-full bg-cyan-400" aria-label="belum dibaca" />}
         {isNew && <span className="rounded bg-cyan-500/20 px-1.5 py-px text-[10px] font-semibold tracking-wide text-cyan-200">BARU</span>}
       </header>
+
+      {escalation && (
+        <p className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-amber-200/80">
+          <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/20 px-1.5 py-0.5 font-semibold text-amber-200">
+            <ChevronsUp className="size-3.5" aria-hidden />
+            {eventLabel(escalation.kind)}
+          </span>
+          <time dateTime={escalation.at} title={wib(escalation.at)}>{relTime(escalation.at)}</time>
+          {eventDetail(escalation) && <span>· {eventDetail(escalation)}</span>}
+        </p>
+      )}
 
       <h3 className="text-[15px] leading-snug font-semibold text-slate-100">
         <a
@@ -111,8 +127,14 @@ export function ItemCard({ item, onOpen, onToggleRead, onToggleBookmark, onTag, 
           <span className={`rounded-md px-1.5 py-0.5 font-mono font-semibold ${cvssClass(item.cvss)}`}>CVSS {item.cvss.toFixed(1)}</span>
         )}
         {item.in_kev && <span className="rounded-md bg-red-600/80 px-1.5 py-0.5 font-semibold text-white">KEV</span>}
+        {ssvc === "active" && !item.in_kev && (
+          <span className={`${badge} bg-red-500/20 font-semibold text-red-200`} title="Menurut penilaian SSVC dari CISA">Dieksploitasi aktif</span>
+        )}
         {item.has_exploit && (
           <span className="rounded-md bg-fuchsia-500/20 px-1.5 py-0.5 font-medium text-fuchsia-300">Exploit publik</span>
+        )}
+        {ssvc === "poc" && !item.has_exploit && (
+          <span className={`${badge} bg-fuchsia-500/10 text-fuchsia-300`} title="Menurut penilaian SSVC dari CISA">PoC publik</span>
         )}
         {item.tags.includes("metasploit") && (
           <span className="rounded-md bg-fuchsia-500/10 px-1.5 py-0.5 text-fuchsia-300" title="Ada modul Metasploit">Metasploit</span>
@@ -132,6 +154,9 @@ export function ItemCard({ item, onOpen, onToggleRead, onToggleBookmark, onTag, 
             ) : (
               <span className={`${badge} bg-sky-500/15 font-medium text-sky-300`}>Scope berubah</span>
             )}
+            {item.is_followed && <span className={`${badge} bg-cyan-500/15 font-medium text-cyan-300`}>★ Diikuti</span>}
+            {item.tags.includes("wildcard-added") && <span className={`${badge} bg-emerald-500/20 font-semibold text-emerald-300`}>Wildcard baru</span>}
+            {item.tags.includes("mobile-added") && <span className={`${badge} bg-emerald-500/20 font-semibold text-emerald-300`}>Aplikasi mobile baru</span>}
             <span className={`${badge} ${item.extra.bounty ? "bg-amber-500/15 text-amber-300" : "bg-slate-800 text-slate-300"}`}>
               {bountyLabel(item.extra)}
             </span>
@@ -151,7 +176,7 @@ export function ItemCard({ item, onOpen, onToggleRead, onToggleBookmark, onTag, 
           .filter((t) => !HIDDEN_TAGS.has(t))
           .slice(0, 6)
           .map((t) => (
-            <button key={t} onClick={() => onTag(t)} className="rounded-md bg-slate-800/80 px-1.5 py-0.5 text-slate-400 hover:text-slate-100">
+            <button key={t} onClick={() => onTag(t)} title={cweName(t) ?? undefined} className="rounded-md bg-slate-800/80 px-1.5 py-0.5 text-slate-400 hover:text-slate-100">
               #{t}
             </button>
           ))}

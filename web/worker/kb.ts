@@ -3,7 +3,7 @@
 import { Hono } from "hono";
 import type { Component, KbCve, KbResult } from "../src/stackCheck";
 import { checkStack, componentKeys, type Finding } from "../src/stackCheck";
-import type { ProductKey } from "../src/products";
+import { normalize, type ProductKey } from "../src/products";
 import type { Affected } from "../src/versions";
 import { cached } from "./cache";
 import type { Env } from "./env";
@@ -69,8 +69,25 @@ export async function recentCves(db: D1Database, since: string, limit = 500): Pr
   return results.map((r) => JSON.parse(r.row) as RecentCve);
 }
 
+/** Components that had no product on file when the stack was saved get one when a new CVE names it. */
+function withNewProducts(components: readonly Component[], recent: readonly RecentCve[]): Component[] {
+  const byName = new Map<string, Component>();
+  const out = components.map((c) => ({ ...c, keys: [...c.keys] }));
+  for (const c of out) if (!c.manual && !c.keys.length && !c.related.length) byName.set(normalize(c.name), c);
+  if (byName.size) {
+    for (const cve of recent) {
+      for (const p of cve.products) {
+        const c = byName.get(p.p);
+        if (c && !c.keys.some((k) => k[1] === p.v)) c.keys.push([p.p, p.v]);
+      }
+    }
+  }
+  return out;
+}
+
 /** The recent CVEs that affect these components, most useful first. */
-export function matchRecent(components: readonly Component[], recent: readonly RecentCve[], since: string): Finding[] {
+export function matchRecent(saved: readonly Component[], recent: readonly RecentCve[], since: string): Finding[] {
+  const components = withNewProducts(saved, recent);
   const wanted = new Set(componentKeys(components).map((k) => k.join("|")));
   const byKey = new Map<string, KbResult>();
   for (const { products, ...cve } of recent) {

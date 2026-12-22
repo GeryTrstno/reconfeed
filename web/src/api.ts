@@ -1,6 +1,10 @@
 import { demoApi, IS_DEMO } from "./demo";
 import { itemsParams, statsParams, type TimeWindow } from "./filters";
-import type { Facets, Filters, HealthReport, Highlights, Item, Stats, WatchTerm } from "./types";
+import type { ProductKey, ProductRow } from "./products";
+import type { Component, KbResult } from "./stackCheck";
+import type {
+  AlertSettings, Engagement, EngagementSummary, Facets, Filters, HealthReport, Highlights, Item, Program, ProgramDetail, SavedView, Stats, Trends, WatchTerm,
+} from "./types";
 
 export interface SetupInfo {
   detected: { team_domain?: string; aud?: string };
@@ -48,6 +52,16 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return resp.json() as Promise<T>;
 }
 
+const send = <T = { ok: true }>(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown) =>
+  req<T>(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+
+export interface EngagementInput {
+  name: string;
+  stack: string;
+  components: Component[];
+  alert: boolean;
+}
+
 const liveApi = {
   items: (f: Filters, offset = 0) => req<{ items: Item[]; next_offset: number | null }>(`/items?${itemsParams(f, offset)}`),
   stats: (w: TimeWindow) => req<Stats>(`/stats?${statsParams(w)}`),
@@ -65,6 +79,29 @@ const liveApi = {
     req("/watchlist", { method: "POST", body: JSON.stringify({ term, kind, weight }) }),
   delWatch: (id: number) => req(`/watchlist/${id}`, { method: "DELETE" }),
   testDigest: () => req<{ sent: boolean; reason?: string }>("/digest/test", { method: "POST" }),
+  testAlert: () => send<{ sent: boolean; reason?: string }>("POST", "/alerts/test"),
+  settings: () => req<{ alerts: AlertSettings; telegram: boolean }>("/settings"),
+  saveSettings: (alerts: AlertSettings) => send<{ alerts: AlertSettings; telegram: boolean }>("PUT", "/settings", { alerts }),
+
+  views: () => req<SavedView[]>("/views"),
+  addView: (name: string, query: string, alert: boolean) => send<{ id: number }>("POST", "/views", { name, query, alert }),
+  /** seen: its matches count as new only from now on. */
+  putView: (id: number, patch: { name?: string; alert?: boolean; seen?: true }) => send("PUT", `/views/${id}`, patch),
+  delView: (id: number) => send("DELETE", `/views/${id}`),
+
+  kbProducts: () => req<ProductRow[]>("/kb/products"),
+  kbMatch: (keys: ProductKey[]) => send<KbResult[]>("POST", "/kb/match", { keys }),
+  engagements: () => req<EngagementSummary[]>("/engagements"),
+  engagement: (id: number) => req<Engagement>(`/engagements/${id}`),
+  addEngagement: (e: EngagementInput) => send<{ id: number }>("POST", "/engagements", e),
+  /** checked: the findings have been seen, so "new" starts from now. */
+  putEngagement: (id: number, patch: Partial<EngagementInput> & { checked?: true }) => send("PUT", `/engagements/${id}`, patch),
+  delEngagement: (id: number) => send("DELETE", `/engagements/${id}`),
+
+  programs: () => req<{ programs: Program[]; followed: string[] }>("/programs"),
+  program: (id: string) => req<ProgramDetail>(`/programs/${encodeURIComponent(id)}`),
+  follow: (id: string, on: boolean) => send(on ? "PUT" : "DELETE", `/programs/${encodeURIComponent(id)}/follow`),
+  trends: () => req<Trends | null>("/trends"),
 };
 
 export const api: typeof liveApi = IS_DEMO ? demoApi : liveApi;

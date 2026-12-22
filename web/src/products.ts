@@ -405,8 +405,31 @@ export function searchProducts(text: string, index: ProductIndex, limit = 8): Pr
   return out;
 }
 
-/** "http server" by "apache" -> "Apache HTTP Server"-like label for the screen. */
+/** Words that are not simply capitalised. The knowledge base only has them in lowercase. */
+const CASING = new Map(
+  ("HTTP SQL PHP API SDK CMS CRM ERP LMS AI IP OS VPN SSL TLS SSH FTP DNS NAT DDoS WAF GPU CPU IoT PDF XML AIX DB2 JDK JRE NAS NVR DVR DSL LTE WiFi MFP UI ABB IBM HP HPE SAP GLPI MISP " +
+    "iOS iPadOS macOS tvOS watchOS visionOS iPhone iCloud iTunes FortiOS FortiGate FortiManager FortiAnalyzer FortiWeb FortiMail FortiClient FortiProxy FortiSandbox FortiSIEM SonicOS " +
+    "PAN-OS NetScaler BIG-IP F5 OpenSSH OpenSSL OpenVPN OpenBSD FreeBSD NetBSD MySQL MariaDB PostgreSQL MongoDB SQLite WordPress WooCommerce phpMyAdmin phpMyFAQ phpBB MyBB " +
+    "jQuery JavaScript TypeScript GitLab GitHub VMware vCenter ESXi vSphere QNAP QTS QuTS D-Link TP-Link TOTOLINK NETGEAR ASUS ASUSWRT Red_Hat JBoss WebLogic WebSphere WebCenter " +
+    "ColdFusion SharePoint PowerShell PowerPoint OneDrive OneNote TeamCity JetBrains SolarWinds ConnectWise ScreenConnect ManageEngine PaperCut MOVEit WatchGuard ImageMagick ThinkPHP " +
+    "cPanel OpenShift OpenStack openSUSE SUSE CentOS vBulletin TYPO3 XWiki MediaWiki DokuWiki OFBiz ActiveMQ RocketMQ RabbitMQ CouchDB GeoServer MinIO n8n vLLM LangChain NVIDIA AMD Node.js " +
+    "Next.js Vue.js cURL libcurl GNU KDE GNOME CKEditor TinyMCE OpenEMR ERPNext DNN UniFi EdgeOS RouterOS MikroTik HAProxy ISC NTP SMB RDP IIS RT XP WLAN USG ISE ASA NX-OS IOS-XE eMerge")
+    .split(" ").map((w) => [w.toLowerCase().replace("-", " ").replace("_", ""), w.replace("_", " ")]),
+);
+
+/** "http server" by "apache" -> "Apache HTTP Server", for the screen. */
 export function productLabel([product, vendor]: ProductKey): string {
-  const cap = (s: string) => s.replace(/(^|[ .])([a-z])/g, (_m, a: string, b: string) => a + b.toUpperCase());
+  const cap = (s: string) => {
+    const words = s.split(" ");
+    const out: string[] = [];
+    for (let i = 0; i < words.length; i++) {
+      const pair = CASING.get(`${words[i]} ${words[i + 1]}`); // "big ip", "tp link"
+      if (pair) i++;
+      const word = words[i];
+      if (word === "ios" && vendor === "cisco") out.push("IOS");
+      else out.push(pair ?? CASING.get(word) ?? (/^\d\dh\d$/.test(word) ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1)));
+    }
+    return out.join(" ");
+  };
   return vendor && !product.startsWith(vendor.split(" ")[0]) ? `${cap(vendor)} ${cap(product)}` : cap(product);
 }

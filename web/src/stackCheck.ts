@@ -1,6 +1,6 @@
 // "Cek Stack": the components of a stack against the exploit knowledge base. Everything here is a pure function; the
 // browser runs it after fetching the CVEs of the products involved, and the Worker's alert job for new CVEs only.
-import { normalize, resolveProduct, searchProducts, type ProductIndex, type ProductKey, type ProductRow } from "./products";
+import { normalize, productLabel, resolveProduct, searchProducts, type ProductIndex, type ProductKey, type ProductRow } from "./products";
 import type { StackItem } from "./stack";
 import { matchVersion, type Affected, type Verdict } from "./versions";
 
@@ -17,7 +17,7 @@ export interface Component {
   keys: ProductKey[];
   /** Ships with the product under its own version numbers (Ignition in Laravel). */
   related: ProductKey[];
-  /** Products picked by hand; kept when the text is parsed again. */
+  /** Products or version corrected by hand; kept when the text is parsed again. */
   manual?: boolean;
 }
 
@@ -37,7 +37,7 @@ export function buildComponents(items: readonly StackItem[], index: ProductIndex
   for (const item of items) {
     const id = `${normalize(item.name)}|${item.version ?? ""}`;
     const own = picked.get(id);
-    const r = own ? { keys: own.keys, related: own.related, version: item.version } : resolveProduct(item.name, item.version, index, item.cpe);
+    const r = own ? { keys: own.keys, related: own.related, version: own.version ?? item.version } : resolveProduct(item.name, item.version, index, item.cpe);
     // A browser fingerprint such as "HSTS" or "Google Font API" is not a product to report as unknown.
     if (item.soft && !own && (!r || (!r.keys.length && !r.related.length))) continue;
     const row: ComponentRow = {
@@ -60,6 +60,15 @@ export function buildComponents(items: readonly StackItem[], index: ProductIndex
   const all = [...rows.values()];
   return all.filter((x) => x.version || !x.keys.length || !all.some((y) => y !== x && y.version
     && y.keys.map(keyId).join() === x.keys.map(keyId).join() && x.at.every((a) => y.at.includes(a))));
+}
+
+/** Components of a saved stack whose text was too long to keep. What was unknown then may be on file by now. */
+export function restoreComponents(saved: readonly Component[], index: ProductIndex): ComponentRow[] {
+  return saved.map((c) => {
+    if (c.manual || c.keys.length || c.related.length) return { ...c, state: c.keys.length || c.related.length ? "ok" : "clean", suggestions: [] };
+    const [again] = buildComponents([{ name: c.name, version: c.version, distro: c.distro, at: c.at }], index);
+    return { ...again, id: c.id };
+  });
 }
 
 export const componentKeys = (components: readonly Component[]): ProductKey[] => {
@@ -157,6 +166,20 @@ export function exploitScore(c: KbCve): number {
 /** Something a tester can fire or that is being used in the wild, as opposed to "high CVSS". */
 export const hasWeapon = (c: KbCve): boolean => !!(c.kev || c.msf.length || c.nuclei || c.edb.length || c.ssvc?.startsWith("active"));
 
+/** Splits the products of a stack over requests: 8 products or about 500 CVEs each, so an answer stays small. */
+export function packKeys(keys: readonly ProductKey[], index: ProductIndex, maxKeys = 8, maxCves = 500): ProductKey[][] {
+  const size = ([product, vendor]: ProductKey) => Math.min(index.byProduct.get(product)?.find((r) => r[1] === vendor)?.[2] ?? 0, 400);
+  const packs: { keys: ProductKey[]; cves: number }[] = [];
+  for (const [key, n] of keys.map((k) => [k, size(k)] as const).sort((a, b) => b[1] - a[1])) {
+    const pack = packs.find((p) => p.keys.length < maxKeys && p.cves + n <= maxCves);
+    if (pack) {
+      pack.keys.push(key);
+      pack.cves += n;
+    } else packs.push({ keys: [key], cves: n });
+  }
+  return packs.map((p) => p.keys);
+}
+
 const isJava = ([product, vendor]: ProductKey) => vendor === "oracle" && /^(?:jdk|jre)$/.test(product);
 
 export function checkStack(components: readonly Component[], results: readonly KbResult[]): CheckResult {
@@ -202,4 +225,34 @@ export function checkStack(components: readonly Component[], results: readonly K
     truncated: results.filter((r) => r.total > r.cves.length)
       .map((r) => ({ product: [r.product, r.vendor] as ProductKey, total: r.total, compared: r.cves.length })),
   };
+}
+
+/** Without a version every CVE of a product is a "maybe": keeps the best few per component, and says how many are left
+ *  out, so that one "WordPress" does not bury the rest. */
+export function limitUnknown(findings: readonly Finding[], perComponent = 15): { shown: Finding[]; hidden: Map<Component, number> } {
+  const seen = new Map<Component, number>();
+  const hidden = new Map<Component, number>();
+  const shown = findings.filter((f) => {
+    if (f.verdict !== "unknown") return true;
+    const c = f.hits[0].component;
+    const n = (seen.get(c) ?? 0) + 1;
+    seen.set(c, n);
+    if (n <= perComponent) return true;
+    hidden.set(c, (hidden.get(c) ?? 0) + 1);
+    return false;
+  });
+  return { shown, hidden };
+}
+
+export interface VerdictText {
+  label: string;
+  tone: "red" | "amber" | "slate";
+}
+
+/** What the match means for a tester, in a few words. */
+export function verdictText(h: Pick<Hit, "verdict" | "related" | "component" | "product">): VerdictText {
+  if (h.related) return { label: `Cek manual: ${productLabel(h.product)} bawaan ${h.component.name}`, tone: "slate" };
+  if (h.verdict === "yes") return h.component.distro ? { label: "Cek patch distro", tone: "amber" } : { label: "Versi terdampak", tone: "red" };
+  if (h.verdict === "maybe") return { label: h.product[1] === "microsoft" ? "Cek level patch" : "Cek versi lengkap", tone: "amber" };
+  return { label: h.component.version ? "Cek manual" : "Versi belum diketahui", tone: "slate" };
 }
