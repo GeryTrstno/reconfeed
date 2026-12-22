@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 from . import Context
@@ -25,8 +26,17 @@ CVE_RE = re.compile(r"^CVE-\d{4}-\d{4,}$")
 MSF_TYPES = {"exploit", "auxiliary"}
 
 
+def _stability(mod: dict) -> str | None:
+    """The module author's note on what running it does to the target, which matters on a client's production
+    system: "safe" (crash-safe), "crash" (can take a service or the host down), None when not documented."""
+    notes = (mod.get("notes") or {}).get("Stability") or []
+    if any(str(n).startswith("crash-") and n != "crash-safe" for n in notes):
+        return "crash"
+    return "safe" if "crash-safe" in notes else None
+
+
 def parse_metasploit(text: str) -> dict[str, list[dict]]:
-    """CVE id -> [{name, path, rank}] for exploit and auxiliary modules."""
+    """CVE id -> [{name, path, type, rank, check, stability}] for exploit and auxiliary modules."""
     out: dict[str, list[dict]] = {}
     for mod in json.loads(text).values():
         if mod.get("type") not in MSF_TYPES:
@@ -34,13 +44,12 @@ def parse_metasploit(text: str) -> dict[str, list[dict]]:
         cves = {r.upper() for r in mod.get("references") or [] if CVE_RE.match(r.upper())}
         for cve in cves:
             out.setdefault(cve, []).append({"name": mod.get("name"), "path": mod.get("fullname"),
-                                            "type": mod.get("type"), "rank": mod.get("rank")})
+                                            "type": mod.get("type"), "rank": mod.get("rank"),
+                                            "check": bool(mod.get("check")), "stability": _stability(mod)})
     return out
 
 
-def parse_nuclei(text: str) -> dict[str, str]:
-    """CVE id -> template path in the nuclei-templates repository."""
-    out: dict[str, str] = {}
+def _nuclei_rows(text: str) -> Iterator[tuple[str, dict]]:
     for line in text.splitlines():
         line = line.strip()
         if not line:
@@ -51,8 +60,17 @@ def parse_nuclei(text: str) -> dict[str, str]:
             continue
         cve = str(row.get("ID", "")).upper()
         if CVE_RE.match(cve) and row.get("file_path"):
-            out[cve] = row["file_path"]
-    return out
+            yield cve, row
+
+
+def parse_nuclei(text: str) -> dict[str, str]:
+    """CVE id -> template path in the nuclei-templates repository."""
+    return {cve: row["file_path"] for cve, row in _nuclei_rows(text)}
+
+
+def nuclei_names(text: str) -> dict[str, str]:
+    """CVE id -> template name ("Apache Struts2 S2-053 - Remote Code Execution"): short, readable titles."""
+    return {cve: str((row.get("Info") or {}).get("Name") or "").strip() for cve, row in _nuclei_rows(text)}
 
 
 def _load(ctx: Context, key: str, url: str) -> tuple[str, bool]:
@@ -72,9 +90,10 @@ def _load(ctx: Context, key: str, url: str) -> tuple[str, bool]:
 
 class Signals:
     def __init__(self, metasploit: dict[str, list[dict]], nuclei: dict[str, str],
-                 new_metasploit: set[str], new_nuclei: set[str]):
+                 new_metasploit: set[str], new_nuclei: set[str], names: dict[str, str] | None = None):
         self.metasploit = metasploit
         self.nuclei = nuclei
+        self.nuclei_names = names or {}
         # CVEs that gained a signal since the previous run: only these need flagging in the database.
         self.new_metasploit = new_metasploit
         self.new_nuclei = new_nuclei
@@ -115,7 +134,7 @@ def load(ctx: Context) -> Signals:
     seen_file.write_text(json.dumps({"metasploit": sorted(msf), "nuclei": sorted(nuclei)}))
     log.info("signals: %d CVEs with Metasploit modules (%d new), %d with nuclei templates (%d new)",
              len(msf), len(new_msf), len(nuclei), len(new_nuclei))
-    return Signals(msf, nuclei, new_msf, new_nuclei)
+    return Signals(msf, nuclei, new_msf, new_nuclei, nuclei_names(nuclei_text))
 
 
 def fetch(ctx: Context) -> list:

@@ -1,5 +1,6 @@
-import { ArrowRight, Bug, CalendarDays, Flag, ShieldAlert, Star } from "lucide-react";
+import { ArrowRight, Bug, CalendarDays, ChevronsUp, Flag, ShieldAlert, Star } from "lucide-react";
 import type { ReactNode } from "react";
+import { eventLabel, headlineEvent } from "../events";
 import { bountyLabel, cvssClass, relTime, safeHref, sourceLabel, wib } from "../format";
 import type { Filters, Highlights, Item } from "../types";
 
@@ -47,7 +48,14 @@ function daysUntil(iso: string | null): string {
   return d <= 0 ? "hari ini" : d === 1 ? "besok" : `${d} hari lagi`;
 }
 
-export function RightRail({ data, update, onOpen }: { data: Highlights | null; update: (p: Partial<Filters>) => void; onOpen: (i: Item) => void }) {
+interface Props {
+  data: Highlights | null;
+  update: (p: Partial<Filters>) => void;
+  onOpen: (i: Item) => void;
+  onDetail: (i: Item) => void;
+}
+
+export function RightRail({ data, update, onOpen, onDetail }: Props) {
   if (!data) return null;
   return (
     <aside className="scrollbar-hover sticky top-[84px] hidden max-h-[calc(100dvh-100px)] space-y-4 overflow-y-auto pr-1 pb-6 xl:block">
@@ -75,6 +83,32 @@ export function RightRail({ data, update, onOpen }: { data: Highlights | null; u
         ))}
       </Panel>
 
+      {!!data.escalated?.length && (
+        <Panel
+          icon={<ChevronsUp className="size-4" />}
+          title="Eskalasi CVE · 7 hari"
+          tone="text-amber-400"
+          onMore={() => update({ tab: "cve", escalated: true, sort: "recent" })}
+        >
+          {data.escalated.map((it) => {
+            const e = headlineEvent(it.events ?? []);
+            return (
+              <li key={it.id}>
+                {/* The panel has the history, the source page does not. */}
+                <button onClick={() => onDetail(it)} className="block w-full px-4 py-2.5 text-left transition hover:bg-slate-800/40">
+                  <span className="line-clamp-2 text-[13px] leading-snug font-medium text-slate-200">{it.title}</span>
+                  <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                    {e && <span className="rounded bg-amber-500/20 px-1 font-semibold text-amber-200">{eventLabel(e.kind)}</span>}
+                    {e && <span>{relTime(e.at)}</span>}
+                    {it.cvss != null && <span className={`rounded px-1 font-mono font-semibold ${cvssClass(it.cvss)}`}>{it.cvss.toFixed(1)}</span>}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </Panel>
+      )}
+
       <Panel icon={<Flag className="size-4" />} title="CTF terdekat" tone="text-emerald-400" onMore={() => update({ tab: "event" })}>
         {data.events.length === 0 && <Empty text="Belum ada event terjadwal." />}
         {data.events.map((it) => (
@@ -96,7 +130,7 @@ export function RightRail({ data, update, onOpen }: { data: Highlights | null; u
       </Panel>
 
       {data.bounty && data.bounty.length > 0 && (
-        <Panel icon={<Bug className="size-4" />} title="Program bounty baru" tone="text-amber-400" onMore={() => update({ tab: "bounty", tags: ["new-program"] })}>
+        <Panel icon={<Bug className="size-4" />} title="Bug bounty · 7 hari" tone="text-emerald-400" onMore={() => update({ tab: "bounty" })}>
           {data.bounty.map((it) => (
             <Row
               key={it.id}
@@ -104,7 +138,9 @@ export function RightRail({ data, update, onOpen }: { data: Highlights | null; u
               onOpen={onOpen}
               meta={
                 <>
-                  <span className="rounded bg-amber-500/15 px-1 text-amber-300">{bountyLabel(it.extra)}</span>
+                  {it.is_followed && <span className="rounded bg-cyan-500/15 px-1 text-cyan-300">★ Diikuti</span>}
+                  <span className="rounded bg-emerald-500/15 px-1 text-emerald-300">{it.extra.kind === "new" ? "Program baru" : "Scope berubah"}</span>
+                  <span>{bountyLabel(it.extra)}</span>
                   <span>{sourceLabel(it.source)}</span>
                   <span>{relTime(it.published_at)}</span>
                 </>

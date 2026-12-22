@@ -17,6 +17,9 @@ class Context:
     config: dict = field(default_factory=dict)
     secrets: dict = field(default_factory=dict)
     state: dict = field(default_factory=dict)  # per-source state (etag, last_modified), mutable
+    # What a source read but does not turn into items (the whole KEV catalogue, re-analysed CVEs, the
+    # Exploit-DB index). Shared by all sources of one run, never saved; the knowledge base (kb.py) uses it.
+    shared: dict = field(default_factory=dict)
 
 
 Fetcher = Callable[[Context], list[Item]]

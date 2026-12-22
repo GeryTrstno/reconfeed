@@ -7,6 +7,9 @@ export const SEVERITIES: { key: Severity; label: string; tone: string }[] = [
   { key: "low", label: "Low", tone: "border-emerald-500 bg-emerald-500/15 text-emerald-200" },
 ];
 
+/** Every tab the URL hash can name; the sidebar shows them in its own order. */
+export const TAB_KEYS: readonly Filters["tab"][] = ["all", "cve", "news", "event", "biz", "bounty", "job", "bookmarks"];
+
 export const DEFAULT_FILTERS: Filters = {
   tab: "all",
   q: "",
@@ -20,6 +23,7 @@ export const DEFAULT_FILTERS: Filters = {
   exploit: false,
   critical: false,
   watch: false,
+  escalated: false,
   unread: false,
   sort: "recent",
   days: 7,
@@ -52,6 +56,7 @@ export function parseFilters(hash: string, tabs: readonly string[]): Filters {
     exploit: p.get("exploit") === "1",
     critical: p.get("critical") === "1",
     watch: p.get("watch") === "1",
+    escalated: p.get("escalated") === "1",
     unread: p.get("unread") === "1",
     sort: p.get("sort") === "priority" ? "priority" : "recent",
     days: numIn(p.get("days"), 1, 365, D.days),
@@ -90,6 +95,7 @@ export function itemsParams(f: Filters, offset = 0): string {
   if (f.exploit) p.set("exploit", "1");
   if (f.critical) p.set("critical", "1");
   if (f.watch) p.set("watch", "1");
+  if (f.escalated) p.set("escalated", "1");
   if (f.unread) p.set("unread", "1");
   p.set("sort", f.sort);
   windowParams(f, p);
@@ -128,6 +134,7 @@ export function activeFilters(f: Filters, sourceLabel: (s: string) => string = (
   const out: ActiveFilter[] = [];
   if (f.critical) out.push({ key: "critical", label: "Kritis", clear: { critical: false } });
   if (f.watch) out.push({ key: "watch", label: "Watchlist", clear: { watch: false } });
+  if (f.escalated) out.push({ key: "escalated", label: "Eskalasi", clear: { escalated: false } });
   if (f.unread) out.push({ key: "unread", label: "Belum dibaca", clear: { unread: false } });
   for (const s of f.severity)
     out.push({ key: `sev:${s}`, label: SEVERITIES.find((x) => x.key === s)?.label ?? s, clear: { severity: f.severity.filter((x) => x !== s) } });

@@ -10,6 +10,9 @@ Change detection uses a compact {program: scope-hash} map kept in fetch_state, s
 cache. The full previous target lists (for "+ added / - removed" details) live in the Actions cache
 directory; without them a change is still reported, just without the target diff.
 The very first run only records a baseline and emits nothing, so the feed is not flooded.
+
+The whole catalogue still goes somewhere: `sync` keeps the `bounty_program` table (the "Program Bounty" page)
+up to date, writing only programs that changed.
 """
 from __future__ import annotations
 
@@ -21,7 +24,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..models import Item, iso
+from ..models import Item, compact_json, iso, safe_url
 from . import Context
 
 log = logging.getLogger(__name__)
@@ -73,6 +76,7 @@ class Program:
     max_bounty: float | None = None
     min_bounty: float | None = None
     currency: str = "USD"
+    kinds: dict[str, str] = field(default_factory=dict)  # target -> asset tag
 
     def __post_init__(self) -> None:
         # Keys end up in item ids, which the API only accepts as [\w.:-]
@@ -86,11 +90,21 @@ class Program:
         return hashlib.sha1("\n".join(sorted(set(self.targets))).encode(), usedforsecurity=False).hexdigest()[:10]
 
 
-def _targets(prog: dict, ident: str, kind: str) -> tuple[list[str], set[str]]:
-    ins = (prog.get("targets") or {}).get("in_scope") or []
-    names = [str(t.get(ident) or "").strip()[:200] for t in ins]
-    tags = {asset_tag(t.get(kind)) for t in ins} - {None}
-    return [n for n in names if n], tags  # type: ignore[return-value]
+def _targets(prog: dict, ident: str, kind: str) -> tuple[list[str], set[str], dict[str, str]]:
+    names: list[str] = []
+    kinds: dict[str, str] = {}
+    for t in (prog.get("targets") or {}).get("in_scope") or []:
+        name = str(t.get(ident) or "").strip()[:200]
+        if not name:
+            continue
+        names.append(name)
+        if tag := asset_tag(t.get(kind)):
+            kinds[name] = tag
+    return names, set(kinds.values()), kinds
+
+
+def is_wildcard(target: str) -> bool:
+    return target.startswith("*.") or "://*." in target
 
 
 def normalise(platform: str, data: list[dict]) -> list[Program]:
@@ -99,33 +113,33 @@ def normalise(platform: str, data: list[dict]) -> list[Program]:
         if platform == "hackerone":
             if p.get("submission_state") != "open":
                 continue
-            targets, tags = _targets(p, "asset_identifier", "asset_type")
+            targets, tags, kinds = _targets(p, "asset_identifier", "asset_type")
             out.append(Program(platform, p["handle"], p.get("name") or p["handle"], p.get("url"), targets, tags,
-                               bounty=bool(p.get("offers_bounties"))))
+                               bounty=bool(p.get("offers_bounties")), kinds=kinds))
         elif platform == "bugcrowd":
             url = p.get("url") or ""
             key = url.rstrip("/").rsplit("/", 1)[-1] or p.get("name", "")
-            targets, tags = _targets(p, "target", "type")
+            targets, tags, kinds = _targets(p, "target", "type")
             payout = p.get("max_payout")
             out.append(Program(platform, key, (p.get("name") or key).strip(), url or None, targets, tags,
-                               bounty=bool(payout), max_bounty=payout or None))
+                               bounty=bool(payout), max_bounty=payout or None, kinds=kinds))
         elif platform == "intigriti":
             if p.get("status") != "open" or p.get("confidentiality_level") != "public":
                 continue
-            targets, tags = _targets(p, "endpoint", "type")
+            targets, tags, kinds = _targets(p, "endpoint", "type")
             mx, mn = p.get("max_bounty") or {}, p.get("min_bounty") or {}
             out.append(Program(platform, f"{p.get('company_handle')}/{p.get('handle')}", p.get("name") or p["handle"],
                                p.get("url"), targets, tags, bounty=bool(mx.get("value")),
                                max_bounty=mx.get("value") or None, min_bounty=mn.get("value") or None,
-                               currency=mx.get("currency") or "USD"))
+                               currency=mx.get("currency") or "USD", kinds=kinds))
         elif platform == "yeswehack":
             if p.get("disabled") or not p.get("public", True):
                 continue
-            targets, tags = _targets(p, "target", "type")
+            targets, tags, kinds = _targets(p, "target", "type")
             out.append(Program(platform, p["id"], p.get("name") or p["id"],
                                f"https://yeswehack.com/programs/{p['id']}", targets, tags,
                                bounty=bool(p.get("max_bounty")), max_bounty=p.get("max_bounty") or None,
-                               min_bounty=p.get("min_bounty") or None, currency="EUR"))
+                               min_bounty=p.get("min_bounty") or None, currency="EUR", kinds=kinds))
     return out
 
 
@@ -141,8 +155,9 @@ def _base_tags(p: Program) -> list[str]:
 
 
 def _extra(p: Program, **more) -> dict:
-    return {"platform": p.platform, "program": p.name, "max_bounty": p.max_bounty, "min_bounty": p.min_bounty,
-            "currency": p.currency, "bounty": p.bounty, "targets_in_scope": len(set(p.targets)), **more}
+    return {"pid": p.pid, "platform": p.platform, "program": p.name, "max_bounty": p.max_bounty,
+            "min_bounty": p.min_bounty, "currency": p.currency, "bounty": p.bounty,
+            "targets_in_scope": len(set(p.targets)), **more}
 
 
 def new_program_item(p: Program, now: str) -> Item:
@@ -174,12 +189,18 @@ def scope_change_item(p: Program, now: str, old: set[str] | None) -> Item:
         if removed:
             parts.append("Dihapus: " + ", ".join(removed[:5]) + ("…" if len(removed) > 5 else ""))
         summary = f"{PLATFORMS[p.platform]} · {_money(p)}. " + ". ".join(parts)
+    # New wildcards and mobile apps are the changes worth dropping other work for: list them first.
+    wildcards = [t for t in added if is_wildcard(t)]
+    mobile = [t for t in added if p.kinds.get(t) == "mobile"]
+    added = [*wildcards, *mobile, *(t for t in added if t not in wildcards and t not in mobile)]
     return Item(
         id=f"bounty:{p.pid}:{p.scope_hash()}", category="bounty", source=p.platform, title=title, url=p.url,
         published_at=now, summary=summary,
-        tags=["scope-update", *_base_tags(p)] + (["scope-added"] if added else []),
+        tags=["scope-update", *_base_tags(p), *(["scope-added"] if added else []),
+              *(["wildcard-added"] if wildcards else []), *(["mobile-added"] if mobile else [])],
         extra=_extra(p, kind="scope", added=added[:MAX_LISTED], removed=removed[:MAX_LISTED],
-                     added_count=len(added), removed_count=len(removed)),
+                     added_count=len(added), removed_count=len(removed),
+                     wildcards_added=len(wildcards) or None, mobile_added=len(mobile) or None),
     )
 
 
@@ -234,6 +255,7 @@ def fetch(ctx: Context) -> list[Item]:
         except Exception as exc:  # one platform failing must not reset the others' baseline
             log.warning("bounty %s failed: %s", platform, exc)
             errors.append(f"{platform}: {exc}")
+    ctx.shared["programs"], ctx.shared["platforms"] = programs, fetched
     # Only diff platforms we actually fetched; carry the others' state forward untouched.
     prev = {k: v for k, v in hashes.items() if k.split(":", 1)[0] in fetched}
     items, new_hashes, new_snapshot = diff(programs, prev, snapshot, now)
@@ -255,3 +277,53 @@ def fetch(ctx: Context) -> list[Item]:
         log.warning("could not write bounty snapshot: %s", exc)
     log.info("bounty: %d programs, %d changes", len(programs), len(items))
     return items
+
+
+# --- Catalogue table --------------------------------------------------------------------------------------------
+_COLS = ("id", "platform", "name", "url", "bounty", "min_bounty", "max_bounty", "currency", "assets", "wildcards",
+         "targets_count", "targets", "hash")
+
+
+def _row(p: Program) -> dict:
+    targets = sorted(set(p.targets), key=lambda t: (not is_wildcard(t), t))
+    row = {"id": p.pid, "platform": p.platform, "name": p.name, "url": safe_url(p.url), "bounty": int(p.bounty),
+           "min_bounty": p.min_bounty, "max_bounty": p.max_bounty, "currency": p.currency,
+           "assets": sorted(p.asset_tags), "wildcards": sum(map(is_wildcard, targets)), "targets_count": len(targets),
+           "targets": [[t, p.kinds.get(t)] for t in targets]}
+    digest = hashlib.sha1(compact_json(row).encode(), usedforsecurity=False).hexdigest()[:12]
+    return {**row, "hash": digest}
+
+
+def sync(store, programs: list[Program], platforms: set[str], now: str) -> str:
+    """Write new and changed programs to `bounty_program`; programs that disappeared become inactive."""
+    stored = {r["id"]: r for r in store.execute("SELECT id, platform, hash, active FROM bounty_program")}
+    rows = {p.pid: _row(p) for p in programs}
+    changed = [r for r in rows.values()
+               if r["id"] not in stored or stored[r["id"]]["hash"] != r["hash"] or not stored[r["id"]]["active"]]
+    batch: list[dict] = []
+    size = 0
+    for row in changed:
+        row_size = len(compact_json(row))
+        if batch and size + row_size > 500_000:                # one JSON parameter; D1 allows 2 MB
+            _write(store, batch, now, baseline=not stored)
+            batch, size = [], 0
+        batch.append(row)
+        size += row_size
+    if batch:
+        _write(store, batch, now, baseline=not stored)
+    gone = [i for i, r in stored.items() if r["active"] and r["platform"] in platforms and i not in rows]
+    if gone:
+        store.execute("UPDATE bounty_program SET active = 0, changed_at = ? "
+                      "WHERE id IN (SELECT value FROM json_each(?))", [now, compact_json(gone)])
+    return f"{len(rows)} programs, {len(changed)} written, {len(gone)} closed"
+
+
+def _write(store, rows: list[dict], now: str, baseline: bool) -> None:
+    values = ", ".join(f"json_extract(j.value, '$.{c}')" for c in _COLS)
+    updates = ", ".join(f"{c} = excluded.{c}" for c in _COLS[1:])
+    # changed_at stays empty for the initial catalogue, so "recently changed" is not the whole list.
+    store.execute(
+        f"""INSERT INTO bounty_program ({", ".join(_COLS)}, first_seen, changed_at, active)
+            SELECT {values}, ?1, ?2, 1 FROM json_each(?3) j WHERE true
+            ON CONFLICT(id) DO UPDATE SET {updates}, active = 1, changed_at = ?1""",
+        [now, None if baseline else now, compact_json(rows)])

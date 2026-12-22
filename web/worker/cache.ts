@@ -27,6 +27,7 @@ export const cached =
     await next();
     if (c.res.status !== 200) return;
     const body = await c.res.clone().text();
+    if (body === "[]" || body === "null") return; // nothing on file yet: the next fetch may change that any minute
     const put = cache.put(
       key,
       new Response(body, { headers: { "Content-Type": "application/json", "Cache-Control": `max-age=${ttlSeconds}` } }),

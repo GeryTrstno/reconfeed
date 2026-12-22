@@ -1,0 +1,404 @@
+[
+ {
+  "product": "http server",
+  "vendor": "apache",
+  "total": 89,
+  "cves": [
+   {
+    "cve": "CVE-2021-41773",
+    "name": "Apache HTTP Server Path Traversal Vulnerability",
+    "title": "A flaw was found in a change made to path normalization in Apache HTTP Server 2.4.49",
+    "published": "2021-10-05",
+    "cvss": 9.8,
+    "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+    "ssvc": "active/yes/total",
+    "epss": null,
+    "kev": "2021-11-03",
+    "ransomware": 1,
+    "nuclei": "http/cves/2021/CVE-2021-41773.yaml",
+    "changed_at": "2021-11-03T00:00:00Z",
+    "cwes": [
+     "CWE-22"
+    ],
+    "msf": [
+     {
+      "path": "exploit/multi/http/apache_normalize_path_rce",
+      "type": "exploit",
+      "rank": 600,
+      "check": true,
+      "stability": "safe"
+     },
+     {
+      "path": "auxiliary/scanner/http/apache_normalize_path",
+      "type": "auxiliary",
+      "rank": 300,
+      "stability": "safe"
+     }
+    ],
+    "edb": [
+     {
+      "id": 50512,
+      "type": "webapps",
+      "ok": 1
+     },
+     {
+      "id": 50383,
+      "type": "webapps",
+      "ok": 1
+     }
+    ],
+    "affected": {
+     "r": [
+      "=2.4.49"
+     ]
+    }
+   },
+   {
+    "cve": "CVE-2021-42013",
+    "name": "Apache HTTP Server Path Traversal Vulnerability",
+    "title": "It was found that the fix for CVE-2021-41773 in Apache HTTP Server 2.4.50 was insufficient",
+    "published": "2021-10-07",
+    "cvss": 9.8,
+    "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+    "ssvc": "active/yes/total",
+    "epss": null,
+    "kev": "2021-11-03",
+    "ransomware": 1,
+    "nuclei": "http/cves/2021/CVE-2021-42013.yaml",
+    "changed_at": "2021-11-03T00:00:00Z",
+    "cwes": [
+     "CWE-22"
+    ],
+    "msf": [
+     {
+      "path": "exploit/multi/http/apache_normalize_path_rce",
+      "type": "exploit",
+      "rank": 600,
+      "check": true,
+      "stability": "safe"
+     },
+     {
+      "path": "auxiliary/scanner/http/apache_normalize_path",
+      "type": "auxiliary",
+      "rank": 300,
+      "stability": "safe"
+     }
+    ],
+    "edb": [
+     {
+      "id": 50512,
+      "type": "webapps",
+      "ok": 1
+     },
+     {
+      "id": 50406,
+      "type": "webapps",
+      "ok": 1
+     },
+     {
+      "id": 50446,
+      "type": "webapps",
+      "ok": 0
+     }
+    ],
+    "affected": {
+     "r": [
+      "=2.4.49",
+      "=2.4.50"
+     ]
+    }
+   },
+   {
+    "cve": "CVE-2024-38474",
+    "name": "Apache HTTP Server Improper Encoding or Escaping of Output Vulnerability",
+    "title": "Substitution encoding issue in mod_rewrite in Apache HTTP Server 2.4.59 and earlier allows attacker to execute scripts in directories permitted by the configuration but not…",
+    "published": "2024-07-01",
+    "cvss": 9.8,
+    "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+    "ssvc": "active/no/total",
+    "epss": null,
+    "kev": "2026-12-16",
+    "ransomware": 0,
+    "nuclei": null,
+    "changed_at": "2026-12-22T02:00:00Z",
+    "cwes": [
+     "CWE-116"
+    ],
+    "msf": [],
+    "edb": [],
+    "affected": {
+     "r": [
+      ">=2.4.0,<2.4.60"
+     ],
+     "fix": [
+      "2.4.60"
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "product": "openssh",
+  "vendor": "openbsd",
+  "total": 23,
+  "cves": [
+   {
+    "cve": "CVE-2026-123158",
+    "name": "OpenBSD OpenSSH Unexpected Status Code or Return Value Vulnerability",
+    "title": "sshd in OpenSSH before 10.6p2 on Linux, when musl libc is used without PAM, lacks a workaround for a password authentication bypass (related to misinterpretation of whether a…",
+    "published": "2026-11-05",
+    "cvss": 8.1,
+    "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H",
+    "ssvc": "active/no/total",
+    "epss": null,
+    "kev": "2026-11-09",
+    "ransomware": 0,
+    "nuclei": null,
+    "changed_at": "2026-11-09T00:00:00Z",
+    "cwes": [
+     "CWE-394"
+    ],
+    "msf": [
+     {
+      "path": "exploit/linux/ssh/openssh_musl_crypt_bypass",
+      "type": "exploit",
+      "rank": 600,
+      "check": true,
+      "stability": "safe"
+     }
+    ],
+    "edb": [],
+    "affected": {
+     "r": [
+      "<10.6",
+      "=10.6",
+      "=10.6p1"
+     ],
+     "fix": [
+      "10.6"
+     ]
+    }
+   },
+   {
+    "cve": "CVE-2016-6210",
+    "name": "SSH Username Enumeration",
+    "title": "sshd in OpenSSH before 7.3, when SHA256 or SHA512 are used for user password hashing, uses BLOWFISH hashing on a static password when the username does not exist, which allows…",
+    "published": "2017-02-13",
+    "cvss": 5.9,
+    "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N",
+    "ssvc": "poc/no/partial",
+    "epss": null,
+    "kev": null,
+    "ransomware": 0,
+    "nuclei": null,
+    "changed_at": "2017-02-13T00:00:00Z",
+    "cwes": [
+     "CWE-200"
+    ],
+    "msf": [
+     {
+      "path": "auxiliary/scanner/ssh/ssh_enumusers",
+      "type": "auxiliary",
+      "rank": 300,
+      "stability": "crash"
+     }
+    ],
+    "edb": [
+     {
+      "id": 40136,
+      "type": "remote",
+      "ok": 0
+     },
+     {
+      "id": 40113,
+      "type": "remote",
+      "ok": 0
+     }
+    ],
+    "affected": {
+     "r": [
+      "<=7.2"
+     ]
+    }
+   },
+   {
+    "cve": "CVE-2018-15473",
+    "name": "SSH Username Enumeration",
+    "title": "OpenSSH through 7.7 is prone to a user enumeration vulnerability due to not delaying bailout for an invalid authenticating user until after the packet containing the request has…",
+    "published": "2018-08-17",
+    "cvss": 5.3,
+    "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+    "ssvc": "poc/no/partial",
+    "epss": null,
+    "kev": null,
+    "ransomware": 0,
+    "nuclei": null,
+    "changed_at": "2018-08-17T00:00:00Z",
+    "cwes": [
+     "CWE-362"
+    ],
+    "msf": [
+     {
+      "path": "auxiliary/scanner/ssh/ssh_enumusers",
+      "type": "auxiliary",
+      "rank": 300,
+      "stability": "crash"
+     }
+    ],
+    "edb": [
+     {
+      "id": 45233,
+      "type": "remote",
+      "ok": 1
+     },
+     {
+      "id": 45210,
+      "type": "remote",
+      "ok": 1
+     },
+     {
+      "id": 45939,
+      "type": "remote",
+      "ok": 0
+     }
+    ],
+    "affected": {
+     "r": [
+      "<=7.7"
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "product": "fortios",
+  "vendor": "fortinet",
+  "total": 79,
+  "cves": [
+   {
+    "cve": "CVE-2018-13379",
+    "name": "Fortinet FortiOS SSL VPN Path Traversal Vulnerability",
+    "title": "An Improper Limitation of a Pathname to a Restricted Directory (\"Path Traversal\") in Fortinet FortiOS 6.0.0 to 6.0.4, 5.6.3 to 5.6.7 and 5.4.6 to 5.4.12 and FortiProxy 2.0.0…",
+    "published": "2019-06-04",
+    "cvss": 9.8,
+    "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+    "ssvc": "active/yes/partial",
+    "epss": null,
+    "kev": "2021-11-03",
+    "ransomware": 1,
+    "nuclei": "http/cves/2018/CVE-2018-13379.yaml",
+    "changed_at": "2021-11-03T00:00:00Z",
+    "cwes": [
+     "CWE-22"
+    ],
+    "msf": [
+     {
+      "path": "auxiliary/gather/fortios_vpnssl_traversal_creds_leak",
+      "type": "auxiliary",
+      "rank": 300,
+      "stability": "safe"
+     }
+    ],
+    "edb": [
+     {
+      "id": 47288,
+      "type": "webapps",
+      "ok": 0
+     },
+     {
+      "id": 47287,
+      "type": "webapps",
+      "ok": 0
+     }
+    ],
+    "affected": {
+     "r": [
+      ">=5.4.6,<5.4.13",
+      ">=5.6.3,<5.6.8",
+      ">=6.0.0,<6.0.5"
+     ],
+     "fix": [
+      "5.4.13",
+      "5.6.8",
+      "6.0.5"
+     ]
+    }
+   },
+   {
+    "cve": "CVE-2022-40684",
+    "name": "Fortinet Multiple Products Authentication Bypass Vulnerability",
+    "title": "An authentication bypass using an alternate path or channel [CWE-288] in Fortinet FortiOS version 7.2.0 through 7.2.1 and 7.0.0 through 7.0.6, FortiProxy version 7.2.0 and version…",
+    "published": "2022-10-18",
+    "cvss": 9.8,
+    "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+    "ssvc": "active/yes/total",
+    "epss": null,
+    "kev": "2022-10-11",
+    "ransomware": 1,
+    "nuclei": "http/cves/2022/CVE-2022-40684.yaml",
+    "changed_at": "2022-10-18T00:00:00Z",
+    "cwes": [
+     "CWE-287"
+    ],
+    "msf": [
+     {
+      "path": "exploit/linux/http/fortinet_authentication_bypass_cve_2022_40684",
+      "type": "exploit",
+      "rank": 600,
+      "check": true,
+      "stability": "safe"
+     }
+    ],
+    "edb": [
+     {
+      "id": 52239,
+      "type": "remote",
+      "ok": 0
+     },
+     {
+      "id": 51092,
+      "type": "webapps",
+      "ok": 0
+     }
+    ],
+    "affected": {
+     "r": [
+      ">=7.0.0,<7.0.7",
+      ">=7.2.0,<7.2.2"
+     ],
+     "fix": [
+      "7.0.7",
+      "7.2.2"
+     ]
+    }
+   },
+   {
+    "cve": "CVE-2024-55591",
+    "name": "Fortinet FortiOS and FortiProxy Authentication Bypass Vulnerability",
+    "title": "An Authentication Bypass Using an Alternate Path or Channel vulnerability [CWE-288] affecting FortiOS version 7.0.0 through 7.0.16 and FortiProxy version 7.0.0 through 7.0.19 and…",
+    "published": "2025-01-14",
+    "cvss": 9.8,
+    "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+    "ssvc": "active/yes/total",
+    "epss": null,
+    "kev": "2025-01-14",
+    "ransomware": 1,
+    "nuclei": "http/cves/2024/CVE-2024-55591.yaml",
+    "changed_at": "2025-01-14T00:00:00Z",
+    "cwes": [
+     "CWE-288"
+    ],
+    "msf": [],
+    "edb": [],
+    "affected": {
+     "r": [
+      ">=7.0.0,<7.0.17"
+     ],
+     "fix": [
+      "7.0.17"
+     ]
+    }
+   }
+  ]
+ }
+]

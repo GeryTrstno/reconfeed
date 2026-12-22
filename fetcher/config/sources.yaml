@@ -13,6 +13,14 @@ settings:
 
 enabled_sources: [signals, nvd, kev, ghsa, exploitdb, rss, ctftime, bounty, jobs]
 
+# Exploit knowledge base behind "Cek Stack" (reconfeed/kb.py). It holds every CVE with a KEV entry, a
+# Metasploit module, a nuclei template or an Exploit-DB entry, plus recent severe CVEs in the same products.
+knowledge_base:
+  exploitdb_since: 2010      # CVE year; older Exploit-DB entries are left out
+  notable_since: "2024-01-01"  # CVSS >= 7, network, no user interaction (or exploited), without a public exploit
+  writes_per_run: 25000      # D1's free tier allows 100k row writes a day for everything together
+  daily_writes: 70000        # the initial load stops here and continues the next day
+
 # Bug bounty: new programs + in-scope changes, diffed against the previous run (sources/bounty.py).
 bounty_platforms: [hackerone, bugcrowd, intigriti, yeswehack]
 

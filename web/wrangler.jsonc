@@ -22,8 +22,9 @@
     }
   ],
   // 00:00 UTC (07:00 WIB): daily Telegram digest.
-  // Every 2 h: start the GitHub fetch workflow (GitHub's own cron drops runs) and check source health.
-  "triggers": { "crons": ["0 0 * * *", "17 */2 * * *"] },
+  // Every 2 h: start the GitHub fetch workflow (GitHub's own cron drops runs) and check source health,
+  // then send the alerts on what it brought in. The Free plan allows 5 cron triggers per account.
+  "triggers": { "crons": ["0 0 * * *", "17 */2 * * *", "32 */2 * * *"] },
   "vars": {
     "ACCESS_TEAM_DOMAIN": "REPLACE.cloudflareaccess.com",
     "ACCESS_AUD": "REPLACE_WITH_ACCESS_AUD",

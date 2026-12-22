@@ -1,4 +1,6 @@
+import gzip
 import json
+import lzma
 from pathlib import Path
 
 import httpx
@@ -26,10 +28,23 @@ ROUTES = {
 }
 
 
+def mirror(year: str) -> bytes:
+    """One yearly file of the NVD mirror, in its own format (tests/fixtures/nvd_mirror.json holds all years)."""
+    cves = [c for c in json.loads(fixture_bytes("nvd_mirror.json")) if c["id"].startswith(f"CVE-{year}-")]
+    return lzma.compress(json.dumps({"timestamp": "2026-12-10T00:00:00", "cve_items": cves}, indent=1).encode())
+
+
 def handler(request: httpx.Request) -> httpx.Response:
     host = request.url.host
     if request.url.path == "/robots.txt":
         return httpx.Response(200, text="User-agent: *\nDisallow: /private\n")
+    if host == "github.com" and "nvd-json-data-feeds" in request.url.path:
+        return httpx.Response(200, content=mirror(request.url.path[-12:-8]))
+    if host == "epss.empiricalsecurity.com":
+        return httpx.Response(200, content=gzip.compress(fixture_bytes("epss_daily.csv")))
+    if host == "services.nvd.nist.gov" and "cveId" in request.url.params:
+        found = [c for c in json.loads(fixture_bytes("nvd_mirror.json")) if c["id"] == request.url.params["cveId"]]
+        return httpx.Response(200, json={"vulnerabilities": [{"cve": c} for c in found]})
     if host == "api.first.org":
         cves = request.url.params["cve"].split(",")
         return httpx.Response(200, json={"data": [{"cve": c, "epss": "0.91" if c == "CVE-2026-1111" else "0.01"}

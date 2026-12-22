@@ -1,0 +1,61 @@
+[
+ {
+  "id": "h1:acme",
+  "platform": "hackerone",
+  "name": "Acme Corp",
+  "url": "https://hackerone.com/acme",
+  "bounty": 1,
+  "min": 100,
+  "max": 5000,
+  "currency": "USD",
+  "assets": [
+   "web",
+   "mobile"
+  ],
+  "wildcards": 2,
+  "targets": 4,
+  "first_seen": "2026-12-14T00:00:00Z",
+  "changed_at": "2026-12-19T12:00:00Z",
+  "list": [
+   [
+    "*.acme.example",
+    "web"
+   ],
+   [
+    "https://*.pay.acme.example/*",
+    "web"
+   ],
+   [
+    "app.acme.example",
+    "web"
+   ],
+   [
+    "example.acme.app",
+    "mobile"
+   ]
+  ]
+ },
+ {
+  "id": "bc:globex",
+  "platform": "bugcrowd",
+  "name": "Globex",
+  "url": "https://bugcrowd.com/globex",
+  "bounty": 0,
+  "min": null,
+  "max": null,
+  "currency": null,
+  "assets": [
+   "web"
+  ],
+  "wildcards": 0,
+  "targets": 1,
+  "first_seen": "2026-12-14T00:00:00Z",
+  "changed_at": null,
+  "list": [
+   [
+    "www.globex.example",
+    "web"
+   ]
+  ]
+ }
+]

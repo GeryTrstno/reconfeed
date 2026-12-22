@@ -1,6 +1,7 @@
 """GitHub Security Advisories (reviewed) — REST /advisories."""
 from __future__ import annotations
 
+from .. import affected
 from ..models import Item, clean_text, iso, parse_iso
 from . import Context
 
@@ -33,7 +34,9 @@ def parse(adv: dict) -> Item:
         updated_at=iso(parse_iso(adv.get("updated_at"))),
         severity=(adv.get("severity") or "").lower() or None, cvss=_score(adv), epss=epss_val,
         tags=ecosystems + [c["cwe_id"].lower() for c in adv.get("cwes") or [] if c.get("cwe_id")],
-        extra={"ghsa": adv["ghsa_id"], "cve": cve, "packages": packages, "ecosystems": ecosystems},
+        # Under its own key: NVD's `affected` for the same CVE names the upstream product, not the package.
+        extra={"ghsa": adv["ghsa_id"], "cve": cve, "packages": packages, "ecosystems": ecosystems,
+               "pkg": affected.trim(affected.from_ghsa(adv.get("vulnerabilities"))) or None},
     )
 
 

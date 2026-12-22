@@ -1,5 +1,5 @@
-import { sendTelegram } from "./digest";
 import type { Env } from "./env";
+import { sendTelegram } from "./telegram";
 
 // Operational jobs run from the Worker's Cron Trigger:
 //  1. dispatchFetch: GitHub's `schedule` trigger is best effort and drops many runs under load, so the

@@ -1,0 +1,628 @@
+[
+ {
+  "id": "CVE-2021-41773",
+  "sourceIdentifier": "security@apache.org",
+  "published": "2021-10-05T09:15:07.593",
+  "lastModified": "2026-06-17T04:08:53.933",
+  "vulnStatus": "Analyzed",
+  "cisaExploitAdd": "2021-11-03",
+  "cisaActionDue": "2021-11-17",
+  "cisaRequiredAction": "Apply updates per vendor instructions.",
+  "cisaVulnerabilityName": "Apache HTTP Server Path Traversal Vulnerability",
+  "descriptions": [
+   {
+    "lang": "en",
+    "value": "A flaw was found in a change made to path normalization in Apache HTTP Server 2.4.49. An attacker could use a path traversal attack to map URLs to files outside the directories configured by Alias-like directives. If files outside of these directories are not protected by the usual default configuration \"require all denied\", these requests can succeed. If CGI scripts are also enabled for these aliased pathes, this could allow for remote code execution. This issue is known to be exploited in the wild. This issue only affects Apache 2.4.49 and not earlier versions. The fix in Apache HTTP Server 2.4.50 was found to be incomplete, see CVE-2021-42013."
+   }
+  ],
+  "affected": [
+   {
+    "source": "security@apache.org",
+    "affectedData": [
+     {
+      "vendor": "Apache Software Foundation",
+      "product": "Apache HTTP Server",
+      "versions": [
+       {
+        "version": "Apache HTTP Server 2.4 2.4.49",
+        "status": "affected"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "metrics": {
+   "cvssMetricV31": [
+    {
+     "source": "nvd@nist.gov",
+     "type": "Primary",
+     "cvssData": {
+      "version": "3.1",
+      "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "baseScore": 9.8,
+      "baseSeverity": "CRITICAL",
+      "attackVector": "NETWORK",
+      "attackComplexity": "LOW",
+      "privilegesRequired": "NONE",
+      "userInteraction": "NONE",
+      "scope": "UNCHANGED",
+      "confidentialityImpact": "HIGH",
+      "integrityImpact": "HIGH",
+      "availabilityImpact": "HIGH"
+     },
+     "exploitabilityScore": 3.9,
+     "impactScore": 5.9
+    },
+    {
+     "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+     "type": "Secondary",
+     "cvssData": {
+      "version": "3.1",
+      "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+      "baseScore": 7.5,
+      "baseSeverity": "HIGH",
+      "attackVector": "NETWORK",
+      "attackComplexity": "LOW",
+      "privilegesRequired": "NONE",
+      "userInteraction": "NONE",
+      "scope": "UNCHANGED",
+      "confidentialityImpact": "HIGH",
+      "integrityImpact": "NONE",
+      "availabilityImpact": "NONE"
+     },
+     "exploitabilityScore": 3.9,
+     "impactScore": 3.6
+    }
+   ],
+   "cvssMetricV2": [
+    {
+     "source": "nvd@nist.gov",
+     "type": "Primary",
+     "cvssData": {
+      "version": "2.0",
+      "vectorString": "AV:N/AC:M/Au:N/C:P/I:N/A:N",
+      "baseScore": 4.3,
+      "accessVector": "NETWORK",
+      "accessComplexity": "MEDIUM",
+      "authentication": "NONE",
+      "confidentialityImpact": "PARTIAL",
+      "integrityImpact": "NONE",
+      "availabilityImpact": "NONE"
+     },
+     "baseSeverity": "MEDIUM",
+     "exploitabilityScore": 8.6,
+     "impactScore": 2.9,
+     "acInsufInfo": false,
+     "obtainAllPrivilege": false,
+     "obtainUserPrivilege": false,
+     "obtainOtherPrivilege": false,
+     "userInteractionRequired": false
+    }
+   ],
+   "ssvcV203": [
+    {
+     "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+     "ssvcData": {
+      "timestamp": "2025-02-04T14:41:10.766482Z",
+      "id": "CVE-2021-41773",
+      "options": [
+       {
+        "exploitation": "active"
+       },
+       {
+        "automatable": "yes"
+       },
+       {
+        "technicalImpact": "total"
+       }
+      ],
+      "role": "CISA Coordinator",
+      "version": "2.0.3"
+     }
+    }
+   ]
+  },
+  "weaknesses": [
+   {
+    "source": "security@apache.org",
+    "type": "Secondary",
+    "description": [
+     {
+      "lang": "en",
+      "value": "CWE-22"
+     }
+    ]
+   },
+   {
+    "source": "nvd@nist.gov",
+    "type": "Primary",
+    "description": [
+     {
+      "lang": "en",
+      "value": "CWE-22"
+     }
+    ]
+   }
+  ],
+  "configurations": [
+   {
+    "nodes": [
+     {
+      "operator": "OR",
+      "negate": false,
+      "cpeMatch": [
+       {
+        "vulnerable": true,
+        "criteria": "cpe:2.3:a:apache:http_server:2.4.49:*:*:*:*:*:*:*",
+        "matchCriteriaId": "B201CFB2-F626-4DD0-9F6A-DFE8F64203E2"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "nodes": [
+     {
+      "operator": "OR",
+      "negate": false,
+      "cpeMatch": [
+       {
+        "vulnerable": true,
+        "criteria": "cpe:2.3:o:fedoraproject:fedora:34:*:*:*:*:*:*:*",
+        "matchCriteriaId": "A930E247-0B43-43CB-98FF-6CE7B8189835"
+       },
+       {
+        "vulnerable": true,
+        "criteria": "cpe:2.3:o:fedoraproject:fedora:35:*:*:*:*:*:*:*",
+        "matchCriteriaId": "80E516C0-98A4-4ADE-B69F-66A772E2BAAA"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "nodes": [
+     {
+      "operator": "OR",
+      "negate": false,
+      "cpeMatch": [
+       {
+        "vulnerable": true,
+        "criteria": "cpe:2.3:a:oracle:instantis_enterprisetrack:17.1:*:*:*:*:*:*:*",
+        "matchCriteriaId": "82EA4BA7-C38B-4AF3-8914-9E3D089EBDD4"
+       },
+       {
+        "vulnerable": true,
+        "criteria": "cpe:2.3:a:oracle:instantis_enterprisetrack:17.2:*:*:*:*:*:*:*",
+        "matchCriteriaId": "B9C9BC66-FA5F-4774-9BDA-7AB88E2839C4"
+       },
+       {
+        "vulnerable": true,
+        "criteria": "cpe:2.3:a:oracle:instantis_enterprisetrack:17.3:*:*:*:*:*:*:*",
+        "matchCriteriaId": "7F69B9A5-F21B-4904-9F27-95C0F7A628E3"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "nodes": [
+     {
+      "operator": "OR",
+      "negate": false,
+      "cpeMatch": [
+       {
+        "vulnerable": true,
+        "criteria": "cpe:2.3:a:netapp:cloud_backup:-:*:*:*:*:*:*:*",
+        "matchCriteriaId": "5C2089EE-5D7F-47EC-8EA5-0F69790564C4"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "references": [
+   {
+    "url": "http://packetstormsecurity.com/files/164418/Apache-HTTP-Server-2.4.49-Path-Traversal-Remote-Code-Execution.html",
+    "source": "security@apache.org",
+    "tags": [
+     "Exploit",
+     "Third Party Advisory",
+     "VDB Entry"
+    ]
+   },
+   {
+    "url": "http://packetstormsecurity.com/files/164418/Apache-HTTP-Server-2.4.49-Path-Traversal.html",
+    "source": "security@apache.org",
+    "tags": [
+     "Exploit",
+     "Third Party Advisory",
+     "VDB Entry"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "CVE-2016-0001",
+  "sourceIdentifier": "cna@example.com",
+  "published": "2016-05-01T10:00:00.000",
+  "lastModified": "2016-05-01T10:00:00.000",
+  "vulnStatus": "Analyzed",
+  "descriptions": [
+   {
+    "lang": "en",
+    "value": "Old CMS is a content management system. SQL injection in Old CMS 1.x before 1.4 allows remote attackers to read the database."
+   }
+  ],
+  "metrics": {
+   "cvssMetricV31": [
+    {
+     "source": "nvd@nist.gov",
+     "type": "Primary",
+     "cvssData": {
+      "version": "3.1",
+      "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+      "baseScore": 7.5,
+      "baseSeverity": "HIGH"
+     }
+    }
+   ]
+  },
+  "weaknesses": [
+   {
+    "source": "cna@example.com",
+    "type": "Primary",
+    "description": [
+     {
+      "lang": "en",
+      "value": "CWE-89"
+     }
+    ]
+   }
+  ],
+  "references": [],
+  "configurations": [
+   {
+    "nodes": [
+     {
+      "operator": "OR",
+      "negate": false,
+      "cpeMatch": [
+       {
+        "vulnerable": true,
+        "criteria": "cpe:2.3:a:oldcms:old_cms:*:*:*:*:*:*:*:*",
+        "versionStartIncluding": "1.0",
+        "versionEndExcluding": "1.4",
+        "matchCriteriaId": "X"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "CVE-2019-0001",
+  "sourceIdentifier": "cna@example.com",
+  "published": "2019-01-01T10:00:00.000",
+  "lastModified": "2019-01-01T10:00:00.000",
+  "vulnStatus": "Analyzed",
+  "descriptions": [
+   {
+    "lang": "en",
+    "value": "Old product has a flaw."
+   }
+  ],
+  "metrics": {
+   "cvssMetricV31": [
+    {
+     "source": "nvd@nist.gov",
+     "type": "Primary",
+     "cvssData": {
+      "version": "3.1",
+      "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "baseScore": 9.8,
+      "baseSeverity": "CRITICAL"
+     }
+    }
+   ]
+  },
+  "weaknesses": [],
+  "references": [],
+  "cisaExploitAdd": "2019-01-01",
+  "configurations": [
+   {
+    "nodes": [
+     {
+      "operator": "OR",
+      "negate": false,
+      "cpeMatch": [
+       {
+        "vulnerable": true,
+        "criteria": "cpe:2.3:a:old:old:1.0:*:*:*:*:*:*:*",
+        "matchCriteriaId": "Y"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "CVE-2024-7777",
+  "sourceIdentifier": "cna@example.com",
+  "published": "2024-07-01T10:00:00.000",
+  "lastModified": "2024-07-01T10:00:00.000",
+  "vulnStatus": "Analyzed",
+  "descriptions": [
+   {
+    "lang": "en",
+    "value": "Request smuggling in Apache HTTP Server 2.4.0 through 2.4.61 allows attackers to bypass access control."
+   }
+  ],
+  "metrics": {
+   "cvssMetricV31": [
+    {
+     "source": "nvd@nist.gov",
+     "type": "Primary",
+     "cvssData": {
+      "version": "3.1",
+      "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "baseScore": 9.1,
+      "baseSeverity": "CRITICAL"
+     }
+    }
+   ],
+   "ssvcV203": [
+    {
+     "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+     "ssvcData": {
+      "timestamp": "2026-12-10T12:00:00.000000Z",
+      "id": "CVE-2024-7777",
+      "options": [
+       {
+        "exploitation": "none"
+       },
+       {
+        "automatable": "yes"
+       },
+       {
+        "technicalImpact": "total"
+       }
+      ],
+      "role": "CISA Coordinator",
+      "version": "2.0.3"
+     }
+    }
+   ]
+  },
+  "weaknesses": [
+   {
+    "source": "cna@example.com",
+    "type": "Primary",
+    "description": [
+     {
+      "lang": "en",
+      "value": "CWE-444"
+     }
+    ]
+   }
+  ],
+  "references": [],
+  "affected": [
+   {
+    "source": "cna@example.com",
+    "affectedData": [
+     {
+      "vendor": "Apache Software Foundation",
+      "product": "Apache HTTP Server",
+      "defaultStatus": "unaffected",
+      "versions": [
+       {
+        "version": "2.4.0",
+        "lessThanOrEqual": "2.4.61",
+        "versionType": "semver",
+        "status": "affected"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "CVE-2024-7778",
+  "sourceIdentifier": "cna@example.com",
+  "published": "2024-07-02T10:00:00.000",
+  "lastModified": "2024-07-02T10:00:00.000",
+  "vulnStatus": "Analyzed",
+  "descriptions": [
+   {
+    "lang": "en",
+    "value": "A local flaw in Apache HTTP Server."
+   }
+  ],
+  "metrics": {
+   "cvssMetricV31": [
+    {
+     "source": "nvd@nist.gov",
+     "type": "Primary",
+     "cvssData": {
+      "version": "3.1",
+      "vectorString": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+      "baseScore": 7.8,
+      "baseSeverity": "HIGH"
+     }
+    }
+   ]
+  },
+  "weaknesses": [],
+  "references": [],
+  "affected": [
+   {
+    "source": "cna@example.com",
+    "affectedData": [
+     {
+      "vendor": "Apache Software Foundation",
+      "product": "Apache HTTP Server",
+      "defaultStatus": "unaffected",
+      "versions": [
+       {
+        "version": "2.4.0",
+        "lessThan": "2.4.62",
+        "versionType": "semver",
+        "status": "affected"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "CVE-2024-8888",
+  "sourceIdentifier": "cna@example.com",
+  "published": "2024-08-01T10:00:00.000",
+  "lastModified": "2024-08-01T10:00:00.000",
+  "vulnStatus": "Analyzed",
+  "descriptions": [
+   {
+    "lang": "en",
+    "value": "SQL injection in Some Student Project 1.0 allows remote attackers to log in."
+   }
+  ],
+  "metrics": {
+   "cvssMetricV31": [
+    {
+     "source": "nvd@nist.gov",
+     "type": "Primary",
+     "cvssData": {
+      "version": "3.1",
+      "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "baseScore": 9.8,
+      "baseSeverity": "CRITICAL"
+     }
+    }
+   ]
+  },
+  "weaknesses": [],
+  "references": [],
+  "affected": [
+   {
+    "source": "cna@example.com",
+    "affectedData": [
+     {
+      "vendor": "SourceCodester",
+      "product": "Some Student Project",
+      "versions": [
+       {
+        "version": "1.0",
+        "status": "affected"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "CVE-2024-9999",
+  "sourceIdentifier": "cna@example.com",
+  "published": "2024-09-01T10:00:00.000",
+  "lastModified": "2024-09-01T10:00:00.000",
+  "vulnStatus": "Rejected",
+  "descriptions": [
+   {
+    "lang": "en",
+    "value": "Rejected reason: duplicate."
+   }
+  ],
+  "metrics": {},
+  "weaknesses": [],
+  "references": []
+ },
+ {
+  "id": "CVE-2026-3333",
+  "sourceIdentifier": "cna@example.com",
+  "published": "2026-12-10T08:00:00.000",
+  "lastModified": "2026-12-10T08:00:00.000",
+  "vulnStatus": "Analyzed",
+  "descriptions": [
+   {
+    "lang": "en",
+    "value": "Laravel is a web application framework. An SQL injection in whereJson allows attackers to read data."
+   }
+  ],
+  "metrics": {
+   "cvssMetricV31": [
+    {
+     "source": "nvd@nist.gov",
+     "type": "Primary",
+     "cvssData": {
+      "version": "3.1",
+      "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "baseScore": 8.1,
+      "baseSeverity": "HIGH"
+     }
+    }
+   ],
+   "ssvcV203": [
+    {
+     "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+     "ssvcData": {
+      "timestamp": "2026-12-10T12:00:00.000000Z",
+      "id": "CVE-2026-3333",
+      "options": [
+       {
+        "exploitation": "poc"
+       },
+       {
+        "automatable": "yes"
+       },
+       {
+        "technicalImpact": "partial"
+       }
+      ],
+      "role": "CISA Coordinator",
+      "version": "2.0.3"
+     }
+    }
+   ]
+  },
+  "weaknesses": [
+   {
+    "source": "cna@example.com",
+    "type": "Primary",
+    "description": [
+     {
+      "lang": "en",
+      "value": "CWE-89"
+     }
+    ]
+   }
+  ],
+  "references": [],
+  "affected": [
+   {
+    "source": "cna@example.com",
+    "affectedData": [
+     {
+      "vendor": "laravel",
+      "product": "framework",
+      "versions": [
+       {
+        "version": "< 11.44.1",
+        "status": "affected"
+       },
+       {
+        "version": ">= 12.0.0, < 12.1.1",
+        "status": "affected"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+]

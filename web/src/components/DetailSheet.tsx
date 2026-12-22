@@ -1,26 +1,21 @@
-import { Bookmark, BookmarkCheck, CalendarClock, ExternalLink, Layers, Search, ShieldAlert, Swords, Target, X } from "lucide-react";
+import { Bookmark, BookmarkCheck, CalendarClock, ExternalLink, Gauge, History as HistoryIcon, Layers, Package, Search, ShieldAlert, Swords, Target, Trophy, X } from "lucide-react";
 import { useEffect } from "react";
+import { cweName } from "../cwe";
 import { cvssClass, relTime, safeHref, sourceLabel, wib } from "../format";
-import { cveOf, cveRefs, cweUrl, metasploitUrl, nucleiUrl, relatedCves } from "../links";
+import { cveOf, cveRefs, cweUrl, relatedCves } from "../links";
+import type { MsfModule } from "../stackCheck";
 import type { Item } from "../types";
+import type { Affected } from "../versions";
+import { AffectedVersions, ExtLink as A, History, Ssvc, Weapons } from "./CveDetails";
 
 interface Props {
   item: Item | null;
   onClose: () => void;
   onToggleBookmark: (item: Item) => void;
   onSearch: (q: string) => void;
+  /** Open a bug bounty program by its id. */
+  onProgram: (id: string) => void;
 }
-
-const A = ({ href, children }: { href: string | null | undefined; children: React.ReactNode }) => {
-  const safe = safeHref(href);
-  return safe ? (
-    <a href={safe} target="_blank" rel="noopener noreferrer" className="text-cyan-300 hover:underline">
-      {children}
-    </a>
-  ) : (
-    <span>{children}</span>
-  );
-};
 
 function Section({ title, icon, children }: { title: string; icon?: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -41,7 +36,11 @@ const Stat = ({ label, children, hint }: { label: string; children: React.ReactN
   </div>
 );
 
-export function DetailSheet({ item, onClose, onToggleBookmark, onSearch }: Props) {
+/** Entries with something to say about versions; "affected, version unknown" is left out. */
+const withVersions = (list: unknown): Affected[] =>
+  (Array.isArray(list) ? list : []).filter((a): a is Affected => typeof a?.p === "string" && Array.isArray(a.r) && (a.r.some((r: string) => r !== "*") || !!a.fix?.length));
+
+export function DetailSheet({ item, onClose, onToggleBookmark, onSearch, onProgram }: Props) {
   useEffect(() => {
     if (!item) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -54,15 +53,18 @@ export function DetailSheet({ item, onClose, onToggleBookmark, onSearch }: Props
   const cve = cveOf(item);
   const related = relatedCves(item).filter((c) => c !== cve || !item.id.startsWith("cve:"));
   const kev = x.kev as { due_date?: string; action?: string; vendor?: string; product?: string; date_added?: string } | undefined;
-  const msf = (Array.isArray(x.metasploit) ? x.metasploit : []) as { name?: string; path?: string; type?: string }[];
+  const msf = (Array.isArray(x.metasploit) ? x.metasploit : []).filter((m): m is MsfModule & { name?: string } => typeof m?.path === "string");
   const hasNuclei = item.tags.includes("nuclei-template") || typeof x.nuclei === "string";
   const hasMsf = msf.length > 0 || item.tags.includes("metasploit");
   const products: string[] = Array.isArray(x.products) ? x.products : [];
   const packages: string[] = Array.isArray(x.packages) ? x.packages : [];
   const cwes: string[] = Array.isArray(x.cwes) ? x.cwes : item.tags.filter((t) => /^cwe-\d+$/.test(t)).map((t) => t.toUpperCase());
-  const refs: string[] = (Array.isArray(x.refs) ? x.refs : []).filter((r: unknown) => typeof r === "string" && safeHref(r as string));
+  const refs = [...new Set<string>((Array.isArray(x.refs) ? x.refs : []).filter((r: unknown) => typeof r === "string" && safeHref(r)))];
   const time = item.published_at ?? item.fetched_at;
   const isVuln = item.category === "cve";
+  const affected = [...withVersions(x.pkg), ...withVersions(x.affected)];
+  const events = item.events ?? [];
+  const known = item.source !== "kb"; // opened by CVE number: not (yet) an item of the feed
 
   return (
     <div className="fixed inset-0 z-40 flex items-end bg-black/60 backdrop-blur-sm sm:items-stretch sm:justify-end" onClick={onClose}>
@@ -75,18 +77,21 @@ export function DetailSheet({ item, onClose, onToggleBookmark, onSearch }: Props
         <header className="flex items-start gap-3 px-5 pt-4 pb-3">
           <div className="min-w-0 flex-1">
             <p className="text-xs text-slate-400">
-              {sourceLabel(item.source)} · <time dateTime={time} title={wib(time)}>{relTime(time)}</time>
+              {sourceLabel(item.source)}
+              {known && <> · <time dateTime={time} title={wib(time)}>{relTime(time)}</time></>}
               {cve && <span className="ml-2 font-mono text-slate-300">{cve}</span>}
             </p>
             <h2 className="mt-1 text-base leading-snug font-semibold text-slate-100">{item.title}</h2>
           </div>
-          <button
-            onClick={() => onToggleBookmark(item)}
-            className={`rounded-md p-1.5 hover:bg-slate-800 ${item.bookmarked_at ? "text-amber-300" : "text-slate-400"}`}
-            aria-label={item.bookmarked_at ? "Hapus bookmark" : "Bookmark"}
-          >
-            {item.bookmarked_at ? <BookmarkCheck className="size-5" /> : <Bookmark className="size-5" />}
-          </button>
+          {known && (
+            <button
+              onClick={() => onToggleBookmark(item)}
+              className={`rounded-md p-1.5 hover:bg-slate-800 ${item.bookmarked_at ? "text-amber-300" : "text-slate-400"}`}
+              aria-label={item.bookmarked_at ? "Hapus bookmark" : "Bookmark"}
+            >
+              {item.bookmarked_at ? <BookmarkCheck className="size-5" /> : <Bookmark className="size-5" />}
+            </button>
+          )}
           <button onClick={onClose} className="rounded-md p-1.5 text-slate-400 hover:bg-slate-800" aria-label="Tutup">
             <X className="size-5" />
           </button>
@@ -108,7 +113,7 @@ export function DetailSheet({ item, onClose, onToggleBookmark, onSearch }: Props
               </Stat>
               <Stat label="CISA KEV">{item.in_kev ? <span className="text-red-300">Ya</span> : "Tidak"}</Stat>
               <Stat label="Exploit publik">
-                {item.has_exploit ? <span className="text-fuchsia-300">Ada</span> : hasNuclei ? <span className="text-sky-300">Template deteksi</span> : "Belum"}
+                {item.has_exploit ? <span className="text-fuchsia-300">Ada</span> : x.ssvc?.e === "poc" ? <span className="text-fuchsia-300">PoC</span> : hasNuclei ? <span className="text-sky-300">Template deteksi</span> : "Belum"}
               </Stat>
             </div>
           )}
@@ -138,7 +143,18 @@ export function DetailSheet({ item, onClose, onToggleBookmark, onSearch }: Props
                   {r.label} <ExternalLink className="size-3" />
                 </a>
               ))}
+            {typeof x.pid === "string" && (
+              <button onClick={() => onProgram(x.pid)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-2.5 py-1.5 text-sm text-slate-300 hover:bg-slate-800">
+                <Trophy className="size-3.5" /> Lihat program dan semua target
+              </button>
+            )}
           </div>
+
+          {events.length > 0 && (
+            <Section title="Riwayat" icon={<HistoryIcon className="size-3.5" />}>
+              <History events={events} published={item.published_at} />
+            </Section>
+          )}
 
           {kev && (
             <Section title="CISA KEV" icon={<CalendarClock className="size-3.5" />}>
@@ -174,38 +190,34 @@ export function DetailSheet({ item, onClose, onToggleBookmark, onSearch }: Props
           )}
 
           {(hasMsf || hasNuclei || item.has_exploit) && (
-            <Section title="Weaponization" icon={<Swords className="size-3.5" />}>
-              <ul className="space-y-1.5 text-sm">
-                {msf.map((m) => (
-                  <li key={m.path} className="flex flex-wrap items-baseline gap-2">
-                    <span className={`rounded px-1.5 text-[11px] ${m.type === "exploit" ? "bg-fuchsia-500/20 text-fuchsia-300" : "bg-slate-800 text-slate-300"}`}>
-                      Metasploit {m.type === "exploit" ? "exploit" : "auxiliary"}
-                    </span>
-                    <A href={metasploitUrl(m.path)}>{m.name ?? m.path}</A>
-                    <code className="font-mono text-[11px] text-slate-500">{m.path}</code>
-                  </li>
-                ))}
-                {!msf.length && hasMsf && (
-                  <li>
-                    <span className="rounded bg-fuchsia-500/20 px-1.5 text-[11px] text-fuchsia-300">Metasploit</span>{" "}
-                    <A href={cve ? `https://www.rapid7.com/db/?q=${encodeURIComponent(cve)}&type=metasploit` : null}>Cari modul di Rapid7 DB</A>
-                  </li>
-                )}
-                {hasNuclei && (
-                  <li>
-                    <span className="rounded bg-sky-500/20 px-1.5 text-[11px] text-sky-300">nuclei</span>{" "}
-                    <A href={nucleiUrl(x.nuclei, cve)}>Template deteksi nuclei</A>
-                  </li>
-                )}
-                {item.has_exploit && !hasMsf && (
-                  <li className="text-slate-300">Exploit publik tercatat (Exploit-DB). Lihat tautan Exploit-DB di atas.</li>
-                )}
-              </ul>
+            <Section title="Exploit dan deteksi" icon={<Swords className="size-3.5" />}>
+              <Weapons cve={cve} msf={msf} nuclei={hasNuclei ? x.nuclei ?? true : null} edb={[]} />
+              {!msf.length && hasMsf && (
+                <p className="text-sm">
+                  <span className="rounded bg-fuchsia-500/20 px-1.5 text-[11px] text-fuchsia-300">Metasploit</span>{" "}
+                  <A href={cve ? `https://www.rapid7.com/db/?q=${encodeURIComponent(cve)}&type=metasploit` : null}>Cari modul di Rapid7 DB</A>
+                </p>
+              )}
+              {item.has_exploit && !hasMsf && (
+                <p className={`text-sm text-slate-300 ${hasNuclei ? "mt-3" : ""}`}>Exploit publik tercatat. Lihat tautan Exploit-DB dan PoC di GitHub di atas.</p>
+              )}
+            </Section>
+          )}
+
+          {affected.length > 0 && (
+            <Section title="Versi rentan dan perbaikannya" icon={<Package className="size-3.5" />}>
+              <AffectedVersions entries={affected} />
+            </Section>
+          )}
+
+          {x.ssvc && (
+            <Section title="Penilaian CISA (SSVC)" icon={<Gauge className="size-3.5" />}>
+              <Ssvc e={x.ssvc.e} a={x.ssvc.a} i={x.ssvc.i} />
             </Section>
           )}
 
           {(products.length > 0 || packages.length > 0 || cwes.length > 0) && (
-            <Section title="Terdampak & kelemahan" icon={<Target className="size-3.5" />}>
+            <Section title="Produk dan kelas bug" icon={<Target className="size-3.5" />}>
               <div className="flex flex-wrap gap-1.5 text-xs">
                 {[...products, ...packages].map((p) => (
                   <button key={p} onClick={() => onSearch(p)} className="rounded-md bg-slate-800 px-1.5 py-0.5 text-slate-300 hover:text-white" title={`Cari "${p}"`}>
@@ -215,6 +227,7 @@ export function DetailSheet({ item, onClose, onToggleBookmark, onSearch }: Props
                 {cwes.map((c) => (
                   <a key={c} href={cweUrl(c) ?? undefined} target="_blank" rel="noopener noreferrer" className="rounded-md bg-amber-500/10 px-1.5 py-0.5 text-amber-300 hover:underline">
                     {c}
+                    {cweName(c) && ` ${cweName(c)}`}
                   </a>
                 ))}
               </div>
